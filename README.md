@@ -64,8 +64,10 @@ restore only that table as the root level, with empty child tables for any
 capsule rows. Session imports restore the full working hierarchy and
 application inputs; they restore the selected path when it has a checkpoint
 mapping, otherwise they select the nearest checkpointable ancestor (normally
-Root). The saved checkpoint is unchanged. Legacy graph JSON, graph-only
-sessions, and older table-only session bundles are unsupported.
+Root). The saved checkpoint is unchanged. Legacy graph JSON and graph-only
+sessions are unsupported. Older table-only session bundles are restored as
+root networks with empty child tables for capsule rows; descendant data that
+was not serialized cannot be recovered.
 
 ### Capsule operations
 
