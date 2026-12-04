@@ -735,7 +735,11 @@ collapse_tracer_capsule <- function(network, path) {
       parent_data$To[parent_edge_rows] == capsule_id
   ]
 
-  dangling_parent <- parent_validation$warnings
+  dangling_parent <- parent_validation$warnings[
+    !parent_validation$warnings$row %in% affected_rows,
+    ,
+    drop = FALSE
+  ]
   if (nrow(dangling_parent) > 0L) {
     for (index in seq_len(nrow(dangling_parent))) {
       warning <- dangling_parent[index, ]
