@@ -207,7 +207,7 @@ capsule identity system.
 
 `collapse_tracer_capsule()` is a pure network transformation: it returns a
 result with success/issues and, on success, the updated network and detailed
-reports for promoted IDs, path updates, edge changes, and metadata conflicts.
+reports for promoted IDs, path updates, and removed edges.
 The app validates the candidate before replacing `working_network`, updates the
 path map, navigates to the parent, and retains the report in
 `operation_feedback`. The UI renders that shared feedback on both tabs, with a
@@ -216,12 +216,14 @@ does not replace the working network. The parent and child tables must have
 matching optional-column names; order may differ. The app does not infer
 hierarchical edge references while collapsing.
 
-For nonempty capsules, immediate child-table starting/end elements determine
-how incoming/outgoing parent edges are expanded. Nested capsules are promoted
-one level and descendant paths are updated; they are not recursively collapsed.
-Empty capsules use pass-through pairing for ordinary incoming/outgoing edges.
-The capsule row and its metadata are removed. Metadata conflicts are reported
-and affected values are left blank according to the transformation rules.
+The immediate child table is promoted one level, with promoted IDs prefixed by
+the collapsed capsule ID and internal edge references rewritten. All parent-
+table edges directly connected to the capsule are removed; no replacement edges
+are generated. This applies equally to empty, disconnected, branching, and
+cyclic internal networks. Nested capsules retain their contents and descendant
+paths are updated, but they are not recursively collapsed. The capsule row and
+its metadata are removed. The report lists each removed edge and its original
+connection.
 Inspect the focused `test-collapse-capsule.R` tests when changing these
 invariants.
 
@@ -384,7 +386,7 @@ pkgdown::build_site()
 |------------|---------------------|
 | `test-tracer-table.R` | Eleven-column schema, incomplete states, IDs, edge warnings/errors. |
 | `test-tracer-network.R` | Hierarchical paths, capsule operations, network validation, Save/Reset and path-map behavior. |
-| `test-collapse-capsule.R` | Atomic promotion, edge rewrites, empty-capsule pass-through, metadata conflicts and blocking cases. |
+| `test-collapse-capsule.R` | Atomic promotion, internal edge rewrites, removed boundary edges, nested paths and blocking cases. |
 | `test-tracer-network-zip.R` | Whole-network ZIP round-trips, capsule import, malformed archives and configured limits. |
 | `test-graph-tables-tracer-table.R` | Identity mapping, fixed appearance, missing labels, strict conversion. |
 | `test-mod-table.R` | Shared edits, row operations, optional-column names. |
@@ -422,8 +424,8 @@ Future features should preserve these rules:
 - Route whole-network and root-table replacements through the root confirmation gate.
 - Keep selected-path Save/Reset checkpoints independent from downloads/imports,
   and preserve working-to-saved path mappings across structural operations.
-- Keep capsule collapse atomic and retain its edge-change and metadata-conflict
-  report until dismissed or reset.
+- Keep capsule collapse atomic and retain its removed-edge report until
+  dismissed or reset.
 - Store optional names only in the data frame.
 - Preserve ID mapping and visually blank missing labels.
 - Keep completed import counters and isolated payload reads paired.

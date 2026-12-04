@@ -13,16 +13,15 @@ collapse_tracer_capsule(network, path)
 }
 \value{
 A list with \code{success}, \code{network}, \code{issues}, \code{path}, \code{promoted_ids},
-\code{updated_paths}, \code{generated_edges}, \code{updated_edges}, \code{removed_edges},
-\code{metadata_conflicts}, \code{edge_changes}, and \code{summary}. On failure,
-\code{network} is \code{NULL} and \code{issues} describes the blocking problems.
+\code{updated_paths}, \code{removed_edges}, and \code{summary}. On failure, \code{network} is
+\code{NULL} and \code{issues} describes the blocking problems.
 }
 \description{
 Promotes the selected capsule's immediate table by one hierarchy level,
-prefixes promoted IDs, updates local edge references and descendant paths,
-and rewrites parent-level edges connected to the capsule. The input network
-is never modified. Expected validation failures are returned as structured
-issues and leave \code{network} as \code{NULL}. The parent and capsule tables must
-use the same five optional column names. A successful result includes
-detailed edge changes and metadata conflicts for the application to report.
+prefixes promoted IDs, updates internal edge references and descendant
+paths, and removes parent-level edges connected to the capsule. It does not
+create replacement edges. The input network is never modified. Expected
+validation failures are returned as structured issues and leave \code{network}
+as \code{NULL}. The parent and capsule tables must use the same five optional
+column names.
 }

@@ -89,25 +89,15 @@ shinyServer(function(input, output, session) {
     } else {
       paste0("Could not collapse capsule ", feedback$path_label)
     }
-    alert_type <- if (!isTRUE(result$success)) {
-      "danger"
-    } else if (nrow(result$metadata_conflicts) > 0L) {
-      "warning"
-    } else {
-      "info"
-    }
+    alert_type <- if (!isTRUE(result$success)) "danger" else "info"
     summary <- if (isTRUE(result$success)) {
       counts <- result$summary
       tags$ul(
         tags$li(paste(counts$promoted_nodes, "nodes promoted")),
         tags$li(paste(counts$promoted_internal_edges, "internal edges promoted")),
         tags$li(paste(counts$promoted_capsules, "nested capsules promoted")),
-        tags$li(paste(counts$generated_edges, "edges generated")),
-        tags$li(paste(counts$updated_edges, "existing edges updated")),
         tags$li(paste(counts$removed_edges, "edges removed")),
-        if (counts$metadata_conflicts > 0L) {
-          tags$li(paste(counts$metadata_conflicts, "metadata conflicts"))
-        }
+        tags$li("No replacement edges were created.")
       )
     } else {
       tags$p("No changes have been made to the network.")
@@ -139,33 +129,15 @@ shinyServer(function(input, output, session) {
         )
       )))
     }
-    if (nrow(result$edge_changes) > 0L) {
+    if (nrow(result$removed_edges) > 0L) {
       details <- c(details, list(tags$details(
-        tags$summary(paste("Inspect all", nrow(result$edge_changes), "edge changes")),
+        tags$summary(paste("Inspect all", nrow(result$removed_edges), "removed edges")),
         report_table(
-          result$edge_changes,
+          result$removed_edges,
           c(
-            action = "Action",
-            original_edges = "Original edge(s)",
-            resulting_edge = "Resulting edge",
-            original_connections = "Original connection(s)",
-            resulting_connection = "Resulting connection"
-          )
-        )
-      )))
-    }
-    if (nrow(result$metadata_conflicts) > 0L) {
-      details <- c(details, list(tags$details(
-        tags$summary("Metadata conflicts"),
-        report_table(
-          result$metadata_conflicts,
-          c(
-            generated_edge = "Generated edge",
-            original_edges = "Original edges",
-            field = "Field",
-            original_value_1 = "First value",
-            original_value_2 = "Second value",
-            result = "Result"
+            id = "Edge ID",
+            from = "From",
+            to = "To"
           )
         )
       )))
@@ -624,7 +596,7 @@ shinyServer(function(input, output, session) {
     showModal(modalDialog(
       title = paste("Collapse capsule", capsule_label, "?"),
       tags$p("The capsule will be removed and its contents promoted to its parent level."),
-      tags$p("External edges may be redirected, generated, or removed automatically."),
+      tags$p("All edges directly connected to the capsule will be removed. No replacement edges will be created."),
       tags$p("Metadata stored on the capsule row itself will be removed."),
       tags$p("The changes will remain unsaved until you select Save."),
       footer = tagList(
@@ -668,19 +640,12 @@ shinyServer(function(input, output, session) {
         ),
         promoted_ids = data.frame(),
         updated_paths = data.frame(),
-        generated_edges = data.frame(),
-        updated_edges = data.frame(),
         removed_edges = data.frame(),
-        metadata_conflicts = data.frame(),
-        edge_changes = data.frame(),
         summary = list(
           promoted_nodes = 0L,
           promoted_internal_edges = 0L,
           promoted_capsules = 0L,
-          generated_edges = 0L,
-          updated_edges = 0L,
-          removed_edges = 0L,
-          metadata_conflicts = 0L
+          removed_edges = 0L
         )
       )
     }

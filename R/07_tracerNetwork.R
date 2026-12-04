@@ -552,52 +552,17 @@ remove_tracer_capsule <- function(network, path, parent_table = NULL) {
       new_path = character(),
       stringsAsFactors = FALSE
     ),
-    generated_edges = data.frame(
-      id = character(),
-      from = character(),
-      to = character(),
-      original_edges = character(),
-      stringsAsFactors = FALSE
-    ),
-    updated_edges = data.frame(
-      id = character(),
-      old_from = character(),
-      old_to = character(),
-      from = character(),
-      to = character(),
-      stringsAsFactors = FALSE
-    ),
     removed_edges = data.frame(
       id = character(),
       from = character(),
       to = character(),
       stringsAsFactors = FALSE
     ),
-    metadata_conflicts = data.frame(
-      generated_edge = character(),
-      original_edges = character(),
-      field = character(),
-      original_value_1 = character(),
-      original_value_2 = character(),
-      result = character(),
-      stringsAsFactors = FALSE
-    ),
-    edge_changes = data.frame(
-      action = character(),
-      original_edges = character(),
-      resulting_edge = character(),
-      original_connections = character(),
-      resulting_connection = character(),
-      stringsAsFactors = FALSE
-    ),
     summary = list(
       promoted_nodes = 0L,
       promoted_internal_edges = 0L,
       promoted_capsules = 0L,
-      generated_edges = 0L,
-      updated_edges = 0L,
-      removed_edges = 0L,
-      metadata_conflicts = 0L
+      removed_edges = 0L
     )
   )
 }
@@ -623,19 +588,18 @@ remove_tracer_capsule <- function(network, path, parent_table = NULL) {
 #' Collapse a capsule into its parent table
 #'
 #' Promotes the selected capsule's immediate table by one hierarchy level,
-#' prefixes promoted IDs, updates local edge references and descendant paths,
-#' and rewrites parent-level edges connected to the capsule. The input network
-#' is never modified. Expected validation failures are returned as structured
-#' issues and leave `network` as `NULL`. The parent and capsule tables must
-#' use the same five optional column names. A successful result includes
-#' detailed edge changes and metadata conflicts for the application to report.
+#' prefixes promoted IDs, updates internal edge references and descendant
+#' paths, and removes parent-level edges connected to the capsule. It does not
+#' create replacement edges. The input network is never modified. Expected
+#' validation failures are returned as structured issues and leave `network`
+#' as `NULL`. The parent and capsule tables must use the same five optional
+#' column names.
 #'
 #' @param network A `tracer_network`.
 #' @param path Non-root capsule path to collapse.
 #' @return A list with `success`, `network`, `issues`, `path`, `promoted_ids`,
-#'   `updated_paths`, `generated_edges`, `updated_edges`, `removed_edges`,
-#'   `metadata_conflicts`, `edge_changes`, and `summary`. On failure,
-#'   `network` is `NULL` and `issues` describes the blocking problems.
+#'   `updated_paths`, `removed_edges`, and `summary`. On failure, `network` is
+#'   `NULL` and `issues` describes the blocking problems.
 #' @export
 collapse_tracer_capsule <- function(network, path) {
   report <- .tracer_collapse_empty_report()
@@ -647,7 +611,12 @@ collapse_tracer_capsule <- function(network, path) {
     )
   }
   fail <- function() {
-    .tracer_collapse_result(FALSE, issues = issues, report = report, path = path)
+    .tracer_collapse_result(
+      FALSE,
+      issues = issues,
+      report = .tracer_collapse_empty_report(),
+      path = path
+    )
   }
 
   if (!inherits(network, "tracer_network") ||
@@ -760,56 +729,17 @@ collapse_tracer_capsule <- function(network, path) {
     stringsAsFactors = FALSE
   )
 
-  edge_rows <- which(!is.na(child_data$Type) & child_data$Type == "edge")
-  vertex_rows <- which(!is.na(child_data$Type) & child_data$Type %in% c("node", "capsule"))
-  vertices <- child_data$ID[vertex_rows]
-  internal_from <- child_data$From[edge_rows]
-  internal_to <- child_data$To[edge_rows]
-  starts <- vertices[!vertices %in% internal_to]
-  ends <- vertices[!vertices %in% internal_from]
-
   parent_edge_rows <- which(!is.na(parent_data$Type) & parent_data$Type == "edge")
-  incoming_rows <- parent_edge_rows[parent_data$To[parent_edge_rows] == capsule_id]
-  outgoing_rows <- parent_edge_rows[parent_data$From[parent_edge_rows] == capsule_id]
   affected_rows <- parent_edge_rows[
-    parent_edge_rows %in% union(incoming_rows, outgoing_rows)
-  ]
-  is_empty <- length(vertex_rows) == 0L && length(edge_rows) == 0L
-  pass_incoming_rows <- incoming_rows[
-    parent_data$From[incoming_rows] != capsule_id
-  ]
-  pass_outgoing_rows <- outgoing_rows[
-    parent_data$To[outgoing_rows] != capsule_id
+    parent_data$From[parent_edge_rows] == capsule_id |
+      parent_data$To[parent_edge_rows] == capsule_id
   ]
 
-  if (!is_empty && length(incoming_rows) > 0L && length(starts) == 0L) {
-    add_issue(
-      path,
-      NA_integer_,
-      "From",
-      paste0(
-        "Capsule '", path,
-        "' has incoming parent edges but no internal starting element. ",
-        "Affected edges: ", paste(parent_data$ID[incoming_rows], collapse = ", "), ". ",
-        "Add a node or capsule with no incoming internal edge, or remove the incoming connections."
-      )
-    )
-  }
-  if (!is_empty && length(outgoing_rows) > 0L && length(ends) == 0L) {
-    add_issue(
-      path,
-      NA_integer_,
-      "To",
-      paste0(
-        "Capsule '", path,
-        "' has outgoing parent edges but no internal end element. ",
-        "Affected edges: ", paste(parent_data$ID[outgoing_rows], collapse = ", "), ". ",
-        "Add a node or capsule with no outgoing internal edge, or remove the outgoing connections."
-      )
-    )
-  }
-
-  dangling_parent <- parent_validation$warnings
+  dangling_parent <- parent_validation$warnings[
+    !parent_validation$warnings$row %in% affected_rows,
+    ,
+    drop = FALSE
+  ]
   if (nrow(dangling_parent) > 0L) {
     for (index in seq_len(nrow(dangling_parent))) {
       warning <- dangling_parent[index, ]
@@ -841,78 +771,8 @@ collapse_tracer_capsule <- function(network, path) {
     }
   }
 
-  generated_edges <- list()
-  updated_edges <- list()
-  removed_edges <- list()
-  metadata_conflicts <- list()
-  edge_changes <- list()
   parent_result <- list()
-  metadata_columns <- setdiff(names(parent_data), c("ID", "From", "To"))
-
-  add_removed_edge <- function(row) {
-    removed_edges[[length(removed_edges) + 1L]] <<- c(
-      id = parent_data$ID[row],
-      from = parent_data$From[row],
-      to = parent_data$To[row]
-    )
-    edge_changes[[length(edge_changes) + 1L]] <<- c(
-      action = "Removed",
-      original_edges = parent_data$ID[row],
-      resulting_edge = "",
-      original_connections = paste0(
-        parent_data$ID[row], ": ", parent_data$From[row],
-        " -> ", parent_data$To[row]
-      ),
-      resulting_connection = ""
-    )
-  }
-
-  append_generated_edge <- function(
-    row,
-    id,
-    from,
-    to,
-    original_ids,
-    original_connections
-  ) {
-    output <- row
-    output$ID <- id
-    output$From <- from
-    output$To <- to
-    parent_result[[length(parent_result) + 1L]] <<- output
-    generated_edges[[length(generated_edges) + 1L]] <<- c(
-      id = id,
-      from = from,
-      to = to,
-      original_edges = paste(original_ids, collapse = ", ")
-    )
-    edge_changes[[length(edge_changes) + 1L]] <<- c(
-      action = "Generated",
-      original_edges = paste(original_ids, collapse = ", "),
-      resulting_edge = id,
-      original_connections = paste(original_connections, collapse = "; "),
-      resulting_connection = paste0(id, ": ", from, " -> ", to)
-    )
-  }
-
-  combine_metadata <- function(first, second, generated_id, original_ids, field) {
-    first_missing <- .tracer_table_is_missing(first)
-    second_missing <- .tracer_table_is_missing(second)
-    if (first_missing && second_missing) return("")
-    if (first_missing) return(second)
-    if (second_missing || identical(first, second)) return(first)
-
-    metadata_conflicts[[length(metadata_conflicts) + 1L]] <<- c(
-      generated_edge = generated_id,
-      original_edges = paste(original_ids, collapse = ", "),
-      field = field,
-      original_value_1 = first,
-      original_value_2 = second,
-      result = ""
-    )
-    ""
-  }
-
+  removed_rows <- integer()
   for (row in seq_len(nrow(parent_data))) {
     if (row == capsule_row) {
       if (nrow(promoted) > 0L) {
@@ -920,131 +780,11 @@ collapse_tracer_capsule <- function(network, path) {
       }
       next
     }
-    if (!row %in% affected_rows) {
-      parent_result[[length(parent_result) + 1L]] <- parent_data[row, , drop = FALSE]
-      next
-    }
-
-    old_id <- parent_data$ID[row]
-    old_from <- parent_data$From[row]
-    old_to <- parent_data$To[row]
-    if (is_empty) {
-      if (old_from == capsule_id && old_to == capsule_id) {
-        add_removed_edge(row)
-        next
-      }
-      add_removed_edge(row)
-      next
-    }
-
-    from_ids <- if (old_from == capsule_id) unname(id_map[ends]) else old_from
-    to_ids <- if (old_to == capsule_id) unname(id_map[starts]) else old_to
-    combinations <- data.frame(
-      from = rep(from_ids, each = length(to_ids)),
-      to = rep(to_ids, times = length(from_ids)),
-      stringsAsFactors = FALSE
-    )
-    if (nrow(combinations) == 1L) {
-      output <- parent_data[row, , drop = FALSE]
-      output$From <- combinations$from[[1L]]
-      output$To <- combinations$to[[1L]]
-      parent_result[[length(parent_result) + 1L]] <- output
-      updated_edges[[length(updated_edges) + 1L]] <- c(
-        id = old_id,
-        old_from = old_from,
-        old_to = old_to,
-        from = output$From,
-        to = output$To
-      )
-      edge_changes[[length(edge_changes) + 1L]] <- c(
-        action = "Updated",
-        original_edges = old_id,
-        resulting_edge = old_id,
-        original_connections = paste0(old_id, ": ", old_from, " -> ", old_to),
-        resulting_connection = paste0(
-          old_id, ": ", output$From, " -> ", output$To
-        )
-      )
+    if (row %in% affected_rows) {
+      removed_rows <- c(removed_rows, row)
     } else {
-      add_removed_edge(row)
-      for (index in seq_len(nrow(combinations))) {
-        append_generated_edge(
-          parent_data[row, , drop = FALSE],
-          paste0(old_id, "_", index),
-          combinations$from[[index]],
-          combinations$to[[index]],
-          old_id,
-          paste0(old_id, ": ", old_from, " -> ", old_to)
-        )
-      }
+      parent_result[[length(parent_result) + 1L]] <- parent_data[row, , drop = FALSE]
     }
-  }
-
-  if (is_empty &&
-      length(pass_incoming_rows) > 0L &&
-      length(pass_outgoing_rows) > 0L) {
-    parent_result <- list()
-    generated_edges <- list()
-    updated_edges <- list()
-    removed_edges <- list()
-    metadata_conflicts <- list()
-    edge_changes <- list()
-
-    for (row in seq_len(nrow(parent_data))) {
-      if (row == capsule_row) next
-      if (!row %in% affected_rows) {
-        parent_result[[length(parent_result) + 1L]] <- parent_data[row, , drop = FALSE]
-      } else {
-        add_removed_edge(row)
-      }
-      if (row %in% pass_incoming_rows) {
-        for (outgoing_row in pass_outgoing_rows) {
-          generated_id <- paste(
-            parent_data$ID[row],
-            parent_data$ID[outgoing_row],
-            sep = "_"
-          )
-          from <- parent_data$From[row]
-          to <- parent_data$To[outgoing_row]
-          output <- parent_data[row, , drop = FALSE]
-          output$ID <- generated_id
-          output$From <- from
-          output$To <- to
-          original_ids <- c(parent_data$ID[row], parent_data$ID[outgoing_row])
-          for (field in metadata_columns) {
-            output[[field]] <- combine_metadata(
-              parent_data[[field]][row],
-              parent_data[[field]][outgoing_row],
-              generated_id,
-              original_ids,
-              field
-            )
-          }
-          append_generated_edge(
-            output,
-            generated_id,
-            from,
-            to,
-            original_ids,
-            c(
-              paste0(
-                parent_data$ID[row], ": ", parent_data$From[row],
-                " -> ", parent_data$To[row]
-              ),
-              paste0(
-                parent_data$ID[outgoing_row], ": ",
-                parent_data$From[outgoing_row], " -> ",
-                parent_data$To[outgoing_row]
-              )
-            )
-          )
-        }
-      }
-    }
-  }
-
-  if (length(affected_rows) == 0L && is_empty) {
-    parent_result <- list(parent_data[-capsule_row, , drop = FALSE])
   }
 
   parent_result <- if (length(parent_result) == 0L) {
@@ -1052,18 +792,14 @@ collapse_tracer_capsule <- function(network, path) {
   } else {
     do.call(rbind, parent_result)
   }
-  bind_records <- function(records, empty) {
-    if (length(records) == 0L) {
-      empty
-    } else {
-      as.data.frame(do.call(rbind, records), stringsAsFactors = FALSE)
-    }
+  if (length(removed_rows) > 0L) {
+    report$removed_edges <- data.frame(
+      id = parent_data$ID[removed_rows],
+      from = parent_data$From[removed_rows],
+      to = parent_data$To[removed_rows],
+      stringsAsFactors = FALSE
+    )
   }
-  generated_edges <- bind_records(generated_edges, report$generated_edges)
-  updated_edges <- bind_records(updated_edges, report$updated_edges)
-  removed_edges <- bind_records(removed_edges, report$removed_edges)
-  metadata_conflicts <- bind_records(metadata_conflicts, report$metadata_conflicts)
-  edge_changes <- bind_records(edge_changes, report$edge_changes)
 
   candidate_parent <- new_tracer_table(parent_result)
   updated <- network
@@ -1136,19 +872,11 @@ collapse_tracer_capsule <- function(network, path) {
   }
   if (nrow(issues) > 0L) return(fail())
 
-  report$generated_edges <- generated_edges
-  report$updated_edges <- updated_edges
-  report$removed_edges <- removed_edges
-  report$metadata_conflicts <- metadata_conflicts
-  report$edge_changes <- edge_changes
   report$summary <- list(
     promoted_nodes = sum(report$promoted_ids$type == "node"),
     promoted_internal_edges = sum(report$promoted_ids$type == "edge"),
     promoted_capsules = sum(report$promoted_ids$type == "capsule"),
-    generated_edges = nrow(generated_edges),
-    updated_edges = nrow(updated_edges),
-    removed_edges = nrow(removed_edges),
-    metadata_conflicts = nrow(metadata_conflicts)
+    removed_edges = nrow(report$removed_edges)
   )
 
   .tracer_collapse_result(
