@@ -64,7 +64,7 @@ collapse_test_network <- function(parent_table, child_table, nested_tables = lis
   network
 }
 
-test_that("collapsing promotes rows, rewrites references, and preserves metadata", {
+test_that("collapsing promotes contents and removes connected parent edges", {
   parent <- collapse_test_table(
     c("A", "E1", "C1", "E2", "B"),
     c("node", "edge", "capsule", "edge", "node"),
@@ -93,36 +93,32 @@ test_that("collapsing promotes rows, rewrites references, and preserves metadata
   expect_identical(output[output$ID == "C1_E3", "From"], "C1_N1")
   expect_identical(output[output$ID == "C1_E3", "To"], "C1_N2")
   expect_identical(output[output$ID == "C1_N1", "Unique identifier"], "node-1")
-  expect_identical(output[output$ID == "E1", "From"], "A")
-  expect_identical(output[output$ID == "E1", "To"], "C1_N1")
-  expect_identical(output[output$ID == "E1", "Unique identifier"], "external-1")
-  expect_identical(output[output$ID == "E2", "From"], "C1_N2")
+  expect_false(any(c("E1", "E2") %in% output$ID))
+  expect_identical(result$removed_edges$id, c("E1", "E2"))
+  expect_identical(result$removed_edges$from, c("A", "C1"))
+  expect_identical(result$removed_edges$to, c("C1", "B"))
   expect_identical(output[output$ID == "C1_N1", "Label"], "one")
   expect_identical(result$summary$promoted_nodes, 2L)
   expect_identical(result$summary$promoted_internal_edges, 1L)
-  expect_identical(result$summary$updated_edges, 2L)
+  expect_identical(result$summary$removed_edges, 2L)
+  expect_false(any(c("generated_edges", "updated_edges", "metadata_conflicts") %in% names(result)))
   expect_identical(validate_tracer_network(result$network)$errors$path, character())
 })
 
-test_that("multiple boundary elements generate deterministic edge IDs", {
+test_that("edges between capsules and capsule self-loops are removed", {
   parent <- collapse_test_table(
-    c("A", "E1", "C1", "E2", "B"),
-    c("node", "edge", "capsule", "edge", "node"),
-    from = c("", "A", "", "C1", ""),
-    to = c("", "C1", "", "B", "")
+    c("C2", "E1", "C1", "E2", "E3"),
+    c("capsule", "edge", "capsule", "edge", "edge"),
+    from = c("", "C2", "", "C1", "C1"),
+    to = c("", "C1", "", "C2", "C1")
   )
-  child <- collapse_test_table(
-    c("N1", "N2"),
-    c("node", "node")
-  )
+  child <- collapse_test_table("N1", "node")
   result <- collapse_tracer_capsule(collapse_test_network(parent, child), "C1")
 
   expect_true(result$success)
-  expect_identical(result$generated_edges$id, c("E1_1", "E1_2", "E2_1", "E2_2"))
-  expect_identical(result$generated_edges$from, c("A", "A", "C1_N1", "C1_N2"))
-  expect_identical(result$generated_edges$to, c("C1_N1", "C1_N2", "B", "B"))
-  expect_identical(result$summary$removed_edges, 2L)
-  expect_identical(result$summary$generated_edges, 4L)
+  expect_identical(result$network$root$data$ID, c("C2", "C1_N1"))
+  expect_identical(result$removed_edges$id, c("E1", "E2", "E3"))
+  expect_identical(result$summary$removed_edges, 3L)
 })
 
 test_that("nested capsule paths move one level and reset restores the checkpoint", {
@@ -167,7 +163,28 @@ test_that("nested capsule paths move one level and reset restores the checkpoint
   expect_identical(reset$path_map$working_path, tracer_network_paths(network))
 })
 
-test_that("empty capsules generate pass-through edges and report metadata conflicts", {
+test_that("promoted nested capsules can be collapsed repeatedly", {
+  network <- collapse_test_network(
+    collapse_test_table("C1", "capsule"),
+    collapse_test_table("C2", "capsule"),
+    nested_tables = list(
+      "C1/C2" = collapse_test_table("C3", "capsule"),
+      "C1/C2/C3" = collapse_test_table("N1", "node")
+    )
+  )
+
+  first <- collapse_tracer_capsule(network, "C1")
+  second <- collapse_tracer_capsule(first$network, "C1_C2")
+  third <- collapse_tracer_capsule(second$network, "C1_C2_C3")
+
+  expect_true(first$success)
+  expect_true(second$success)
+  expect_true(third$success)
+  expect_identical(third$network$root$data$ID, "C1_C2_C3_N1")
+  expect_length(third$network$tables, 0L)
+})
+
+test_that("empty capsules are removed with all directly connected edges", {
   parent <- collapse_test_table(
     c("A", "E1", "C1", "E2", "B"),
     c("node", "edge", "capsule", "edge", "node"),
@@ -180,27 +197,14 @@ test_that("empty capsules generate pass-through edges and report metadata confli
   result <- collapse_tracer_capsule(collapse_test_network(parent, child), "C1")
 
   expect_true(result$success)
-  expect_identical(result$generated_edges$id, "E1_E2")
-  expect_identical(result$generated_edges$from, "A")
-  expect_identical(result$generated_edges$to, "B")
-  generated <- result$network$root$data[result$network$root$data$ID == "E1_E2", ]
-  expect_identical(generated[["Unique identifier"]], "incoming-uid")
-  expect_identical(generated$Label, "")
-  expect_identical(result$metadata_conflicts$field, "Label")
-  expect_identical(result$metadata_conflicts$original_value_1, "Input label")
-  expect_identical(result$metadata_conflicts$original_value_2, "Output label")
+  expect_identical(result$network$root$data$ID, c("A", "B"))
+  expect_identical(result$removed_edges$id, c("E1", "E2"))
+  expect_identical(result$removed_edges$from, c("A", "C1"))
+  expect_identical(result$removed_edges$to, c("C1", "B"))
   expect_identical(result$summary$removed_edges, 2L)
-  expect_match(result$edge_changes$original_connections[1], "E1: A -> C1", fixed = TRUE)
-  expect_match(
-    result$edge_changes$resulting_connection[
-      result$edge_changes$action == "Generated"
-    ],
-    "E1_E2: A -> B",
-    fixed = TRUE
-  )
 })
 
-test_that("empty capsule self-loops are removed rather than used as pass-through edges", {
+test_that("empty capsule self-loops are reported as removed edges", {
   parent <- collapse_test_table(
     c("A", "E1", "C1", "Eloop", "E2", "B"),
     c("node", "edge", "capsule", "edge", "edge", "node"),
@@ -213,51 +217,9 @@ test_that("empty capsule self-loops are removed rather than used as pass-through
   )
 
   expect_true(result$success)
-  expect_identical(result$generated_edges$id, "E1_E2")
+  expect_identical(result$network$root$data$ID, c("A", "B"))
+  expect_identical(result$removed_edges$id, c("E1", "Eloop", "E2"))
   expect_identical(result$summary$removed_edges, 3L)
-  expect_false("Eloop" %in% result$network$root$data$ID)
-})
-
-test_that("large empty-capsule expansion preserves row and report ordering", {
-  incoming <- paste0("I", seq_len(100L))
-  outgoing <- paste0("O", seq_len(100L))
-  parent <- collapse_test_table(
-    c("A", incoming, "C1", outgoing, "B"),
-    c("node", rep("edge", 100L), "capsule", rep("edge", 100L), "node"),
-    from = c("", rep("A", 100L), "", rep("C1", 100L), ""),
-    to = c("", rep("C1", 100L), "", rep("B", 100L), ""),
-    labels = c("", rep("Input", 100L), "", rep("Output", 100L), "")
-  )
-  network <- collapse_test_network(parent, collapse_test_table())
-
-  result <- collapse_tracer_capsule(network, "C1")
-
-  expect_true(result$success)
-  ids <- paste(rep(incoming, each = 100L), rep(outgoing, times = 100L), sep = "_")
-  originals <- paste(rep(incoming, each = 100L), rep(outgoing, times = 100L), sep = ", ")
-  output <- result$network$root$data
-  expect_identical(output$ID, c("A", ids, "B"))
-  expect_identical(output$From, c("", rep("A", 10000L), ""))
-  expect_identical(output$To, c("", rep("B", 10000L), ""))
-  expect_identical(output$Label, rep("", 10002L))
-  expect_identical(result$generated_edges$id, ids)
-  expect_identical(result$generated_edges$original_edges, originals)
-  expect_identical(result$removed_edges$id, c(incoming, outgoing))
-  expect_identical(result$metadata_conflicts$generated_edge, ids)
-  expect_identical(result$metadata_conflicts$field, rep("Label", 10000L))
-  expect_identical(result$metadata_conflicts$original_value_1, rep("Input", 10000L))
-  expect_identical(result$metadata_conflicts$original_value_2, rep("Output", 10000L))
-  expect_identical(
-    result$edge_changes$action,
-    c(rep(c("Removed", rep("Generated", 100L)), 100L), rep("Removed", 100L))
-  )
-  expect_identical(
-    result$edge_changes$resulting_edge[result$edge_changes$action == "Generated"],
-    ids
-  )
-  expect_identical(result$summary$generated_edges, 10000L)
-  expect_identical(result$summary$metadata_conflicts, 10000L)
-  expect_identical(network$root, parent)
 })
 
 test_that("collapsing an isolated empty capsule retains empty report schemas", {
@@ -271,25 +233,43 @@ test_that("collapsing an isolated empty capsule retains empty report schemas", {
   expect_true(result$success)
   expect_true(tracer_network_data_identical(result$network, new_tracer_network()))
   empty_report <- .tracer_collapse_empty_report()
-  for (field in c("generated_edges", "updated_edges", "removed_edges", "metadata_conflicts", "edge_changes")) {
+  for (field in c("removed_edges")) {
     expect_identical(result[[field]], empty_report[[field]])
   }
 })
 
-test_that("cycles are allowed unless external edges require missing boundaries", {
+test_that("disconnected networks with multiple starts and ends are promoted", {
+  child <- collapse_test_table(
+    c("N1", "N2", "N3", "E1"),
+    c("node", "node", "node", "edge"),
+    from = c("", "", "", "N2"),
+    to = c("", "", "", "N3")
+  )
+  parent <- collapse_test_table(
+    c("A", "E2", "C1", "E3", "B"),
+    c("node", "edge", "capsule", "edge", "node"),
+    from = c("", "A", "", "C1", ""),
+    to = c("", "C1", "", "B", "")
+  )
+  network <- collapse_test_network(parent, child)
+
+  result <- collapse_tracer_capsule(network, "C1")
+
+  expect_true(result$success)
+  expect_identical(result$network$root$data$ID, c("A", "C1_N1", "C1_N2", "C1_N3", "C1_E1", "B"))
+  expect_identical(result$removed_edges$id, c("E2", "E3"))
+  expect_identical(result$network$root$data[result$network$root$data$ID == "C1_E1", "From"], "C1_N2")
+  expect_identical(result$network$root$data[result$network$root$data$ID == "C1_E1", "To"], "C1_N3")
+})
+
+test_that("cyclic internal networks are promoted without topology restrictions", {
   cycle <- collapse_test_table(
     c("N1", "N2", "E1", "E2"),
     c("node", "node", "edge", "edge"),
     from = c("", "", "N1", "N2"),
     to = c("", "", "N2", "N1")
   )
-  no_external_edges <- collapse_test_network(
-    collapse_test_table("C1", "capsule"),
-    cycle
-  )
-  expect_true(collapse_tracer_capsule(no_external_edges, "C1")$success)
-
-  with_incoming <- collapse_test_network(
+  network <- collapse_test_network(
     collapse_test_table(
       c("A", "E3", "C1"),
       c("node", "edge", "capsule"),
@@ -298,9 +278,13 @@ test_that("cycles are allowed unless external edges require missing boundaries",
     ),
     cycle
   )
-  blocked <- collapse_tracer_capsule(with_incoming, "C1")
-  expect_false(blocked$success)
-  expect_true(any(grepl("starting element", blocked$issues$message)))
+
+  result <- collapse_tracer_capsule(network, "C1")
+
+  expect_true(result$success)
+  expect_identical(result$removed_edges$id, "E3")
+  expect_identical(result$network$root$data$ID, c("A", "C1_N1", "C1_N2", "C1_E1", "C1_E2"))
+  expect_identical(result$network$root$data[result$network$root$data$ID == "C1_E2", "To"], "C1_N1")
 })
 
 test_that("blocking issues leave the input unchanged", {
@@ -323,6 +307,44 @@ test_that("blocking issues leave the input unchanged", {
   expect_false(result$success)
   expect_null(result$network)
   expect_true(any(grepl("unknown node or capsule", result$issues$message)))
+  expect_identical(network, original)
+})
+
+test_that("ID and nested-path collisions block collapse without partial changes", {
+  parent <- collapse_test_table(
+    c("C1_N1", "C1"),
+    c("node", "capsule")
+  )
+  child <- collapse_test_table("N1", "node")
+  network <- collapse_test_network(parent, child)
+
+  result <- collapse_tracer_capsule(network, "C1")
+
+  expect_false(result$success)
+  expect_null(result$network)
+  expect_true(any(grepl("duplicate", result$issues$message, ignore.case = TRUE)))
+  expect_equal(nrow(result$promoted_ids), 0L)
+  expect_equal(nrow(result$removed_edges), 0L)
+  expect_identical(network$root, parent)
+  expect_identical(network$tables[["C1"]], child)
+
+  parent <- collapse_test_table(
+    c("C1", "C1_C2"),
+    c("capsule", "capsule")
+  )
+  child <- collapse_test_table("C2", "capsule")
+  network <- collapse_test_network(
+    parent,
+    child,
+    nested_tables = list("C1/C2" = collapse_test_table("N1", "node"))
+  )
+  original <- network
+
+  result <- collapse_tracer_capsule(network, "C1")
+
+  expect_false(result$success)
+  expect_null(result$network)
+  expect_true(any(grepl("conflict", result$issues$message, ignore.case = TRUE)))
   expect_identical(network, original)
 })
 
@@ -357,7 +379,12 @@ test_that("root collapse is rejected", {
 
 test_that("app collapse updates working state, saves, and resets with shared feedback", {
   network <- collapse_test_network(
-    collapse_test_table("C1", "capsule"),
+    collapse_test_table(
+      c("A", "E1", "C1"),
+      c("node", "edge", "capsule"),
+      from = c("", "A", ""),
+      to = c("", "C1", "")
+    ),
     collapse_test_table("N1", "node")
   )
   app <- shiny::shinyAppDir(system.file("app", package = "TraceR"))
@@ -376,20 +403,24 @@ test_that("app collapse updates working state, saves, and resets with shared fee
     session$flushReact()
 
     expect_identical(selected_path(), "")
-    expect_identical(working_network()$root$data$ID, "C1_N1")
+    expect_identical(working_network()$root$data$ID, c("A", "C1_N1"))
     expect_identical(saved_network(), network)
     expect_true(operation_feedback()$result$success)
+    expect_identical(operation_feedback()$result$removed_edges$id, "E1")
     expect_false(operation_feedback()$saved)
     expect_match(output$operation_feedback$html, "not yet saved", fixed = TRUE)
 
     session$setInputs(network_tabs = "Network Graph")
     session$flushReact()
     expect_match(output$operation_feedback$html, "collapsed", fixed = TRUE)
+    expect_match(output$operation_feedback$html, "E1", fixed = TRUE)
+    expect_match(output$operation_feedback$html, "removed edges", fixed = TRUE)
+    expect_match(output$operation_feedback$html, "No replacement edges", fixed = TRUE)
 
     session$setInputs(`sidebar-save_table` = 1L)
     session$flushReact()
     expect_true(operation_feedback()$saved)
-    expect_identical(saved_network()$root$data$ID, "C1_N1")
+    expect_identical(saved_network()$root$data$ID, c("A", "C1_N1"))
 
     changed <- current_table()
     changed$data$Label[1] <- "Unsaved after collapse"

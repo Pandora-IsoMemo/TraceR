@@ -154,29 +154,22 @@ creates `C1_N1`; an internal edge from `N1` to `N2` becomes an edge from
 Promoted nested capsules keep their contents, while their paths move up one
 level. Metadata on the removed capsule row is not transferred.
 
-For a nonempty capsule, existing parent edges entering the capsule are
-redirected to its internal starting elements, and edges leaving it are
-redirected from its internal end elements. Starting/end elements are nodes or
-nested capsules without incoming/outgoing edges in the immediate child table.
-Branching, merging, disconnected components, and cycles are allowed. If an
-external connection needs a start or end but none exists, TraceR blocks the
-operation without changing the network. A self-loop on the capsule connects
-internal end elements back to internal starting elements.
-
-An empty capsule acts as a pass-through: each ordinary incoming edge is paired
-with each ordinary outgoing edge. The removed capsule row and its self-loops
-are not part of those pairs. If combined edge metadata conflicts, the affected
-field is left empty and reported; other metadata is retained where possible.
+Every edge in the parent table that directly references the collapsed capsule
+is removed, including incoming and outgoing edges, self-loops, and edges to or
+from other capsules. No new edges are generated or redirected, even when the
+capsule has internal starting or ending elements or is empty. Internal edges
+are preserved with references updated to the promoted IDs, so disconnected and
+cyclic internal networks are promoted without topology restrictions.
 
 The collapse operation is validated before it is applied. Unresolved internal
-references, invalid or colliding resulting IDs/paths, incompatible optional
-column names, and missing required boundary elements block the operation.
-Optional column names in the parent and capsule tables must match (order may
-differ). On success, a shared, dismissible report remains visible on both tabs.
-It summarizes the promotion and lists every generated, updated, or removed
-edge; the report has a 320px maximum height and a vertical scrollbar for longer
-content. Metadata conflicts are shown as warnings. Collapse changes are working
-data until Save; Reset at the parent restores its saved structure.
+references, invalid or colliding resulting IDs/paths, and incompatible
+optional column names block the operation. Optional column names in the parent
+and capsule tables must match (order may differ). On success, a shared,
+dismissible report remains visible on both tabs. It summarizes the promotion
+and lists the IDs and connections of every removed edge; the report has a
+320px maximum height and a vertical scrollbar for longer content. Collapse
+changes are working data until Save; Reset at the parent restores its saved
+structure.
 
 ## Understand validation and graph availability
 

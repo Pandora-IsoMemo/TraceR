@@ -1,5 +1,10 @@
 # TraceR (development version)
 
+# TraceR 26.12.0
+
+## Updates
+- Simplified atomic capsule collapsing: promote contents and preserve internal edges, remove all edges connected to the collapsed capsule without generating replacements, and report removed edges (#42).
+
 # TraceR 26.11.2
 
 ## Updates

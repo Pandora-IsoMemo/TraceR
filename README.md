@@ -77,15 +77,14 @@ a capsule removes its subtree but does not rewrite parent-level edges that refer
 to it; those references become validation warnings.
 
 **Collapse current capsule** promotes its immediate contents one level, prefixes
-promoted IDs with the capsule ID, updates local edge references and descendant
-paths, then removes the capsule. It does not recursively collapse nested
-capsules. Parent-level connections are redirected to internal starting or end
-elements; empty capsules are treated as pass-through elements. The capsule row
-and its metadata are removed. A persistent report summarizes the changes and
-lists every generated, updated, or removed edge; the report is capped at 320px
-and longer reports can be scrolled.
-Blocked operations leave the network unchanged. The resulting changes remain
-unsaved until Save.
+promoted IDs with the capsule ID, updates internal edge references and
+descendant paths, then removes the capsule. It does not recursively collapse
+nested capsules. Every parent-level edge directly connected to the capsule is
+removed, regardless of direction or connected element type; no replacement
+edges are created. The capsule row and its metadata are removed. A persistent
+report summarizes the promotion and lists each removed edge; the report is
+capped at 320px and longer reports can be scrolled. Blocked operations leave
+the network unchanged. The resulting changes remain unsaved until Save.
 
 ### Experimental Signatures
 
