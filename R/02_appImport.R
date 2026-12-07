@@ -65,6 +65,10 @@ updateInput <- function(input, output, session, uploaded_inputs) {
     stop("The session must contain a canonical network-wide data table.")
   }
   network <- new_tracer_network(imported$data)
+  paths <- tracer_network_paths(network)
+  if (anyDuplicated(.tracer_id_key(paths))) {
+    stop("The session contains duplicate capsule IDs; repair them before importing.", call. = FALSE)
+  }
   if (!is.character(path) || length(path) != 1L || is.na(path) ||
       !path %in% tracer_network_paths(network)) {
     stop("The session's selected_path does not identify a network level.")
