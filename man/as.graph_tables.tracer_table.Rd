@@ -4,10 +4,13 @@
 \alias{as.graph_tables.tracer_table}
 \title{Convert a \code{tracer_table} to DiagrammeR graph tables}
 \usage{
-\method{as.graph_tables}{tracer_table}(x, ...)
+\method{as.graph_tables}{tracer_table}(x, label_format = .tracer_graph_default_label_format, ...)
 }
 \arguments{
 \item{x}{A structurally valid \code{tracer_table}.}
+
+\item{label_format}{One of \code{LocalID: Label}, \code{Label}, \code{LocalID},
+\code{Path.LocalID: Label}, or \code{Path.LocalID}.}
 
 \item{...}{Unused.}
 }
@@ -23,9 +26,9 @@ original IDs retained in \code{tracer_id}. Node and capsule types are retained i
 }
 \details{
 Nodes use circles and a blue palette, while capsules use rounded boxes and a
-teal palette. Missing node labels are represented by empty strings. Missing
-edge labels are represented by a single space because DiagrammeR's current
-renderer errors on empty or \code{NA} edge labels; the space is visually blank.
+teal palette. \code{label_format} controls whether graph labels use local IDs,
+absolute IDs, and/or table labels. Missing labels fall back to the ID, using
+an absolute ID for the \code{Label} format.
 
 Conversion fails if validation reports errors or unresolved references.
 Completely blank editing rows are ignored. IDs and references remain

@@ -61,7 +61,10 @@ test_that("nodes and capsules map to styled nodes and edges use mapped graph IDs
   expect_equal(graph_tables$nodes$type, c("capsule", "node", "node"))
   expect_equal(graph_tables$nodes$tracer_type, graph_tables$nodes$type)
   expect_equal(graph_tables$nodes$tracer_unique_identifier, c("capsule-uid", "node-uid", "node-uid-2"))
-  expect_equal(graph_tables$nodes$label, c("", "Same label", "Same label"))
+  expect_equal(
+    graph_tables$nodes$label,
+    c("Root.capsule-x", "Root.node-A: Same label", "Root.node-B: Same label")
+  )
   expect_equal(graph_tables$nodes$shape, c("box", "circle", "circle"))
   expect_equal(graph_tables$nodes$style, c("rounded,filled", "filled", "filled"))
   expect_equal(graph_tables$nodes$fillcolor[1], "#D9F0ED")
@@ -75,8 +78,66 @@ test_that("nodes and capsules map to styled nodes and edges use mapped graph IDs
   expect_equal(graph_tables$edges$tracer_id, c("Root.edge-loop", "Root.edge-link", "Root.edge-parallel"))
   expect_equal(graph_tables$edges$tracer_type, rep("edge", 3))
   expect_equal(graph_tables$edges$tracer_unique_identifier, c("edge-uid", "edge-uid-2", "edge-uid-3"))
-  expect_equal(graph_tables$edges$label, c(" ", "Contains", "Same label"))
+  expect_equal(
+    graph_tables$edges$label,
+    c("Root.edge-loop", "Root.edge-link: Contains", "Root.edge-parallel: Same label")
+  )
   expect_identical(table, original)
+})
+
+test_that("empty node and edge labels fall back to their IDs", {
+  table <- make_graph_table(
+    ids = c("node", "edge"),
+    labels = c("", NA_character_),
+    types = c("node", "edge"),
+    from = c(NA_character_, "node"),
+    to = c(NA_character_, "node")
+  )
+
+  graph_tables <- as.graph_tables(table)
+
+  expect_identical(graph_tables$nodes$label, "Root.node")
+  expect_identical(graph_tables$edges$label, "Root.edge")
+})
+
+test_that("graph label formats display IDs and labels as selected", {
+  table <- make_graph_table(
+    ids = c("node", "capsule", "edge", "edge-labeled"),
+    labels = c("Shared", "", NA_character_, "Related"),
+    types = c("node", "capsule", "edge", "edge"),
+    from = c(NA_character_, NA_character_, "node", "node"),
+    to = c(NA_character_, NA_character_, "capsule", "capsule")
+  )
+  expected <- list(
+    "LocalID: Label" = list(
+      nodes = c("node: Shared", "capsule"),
+      edges = c("edge", "edge-labeled: Related")
+    ),
+    "Label" = list(
+      nodes = c("Shared", "Root.capsule"),
+      edges = c("Root.edge", "Related")
+    ),
+    "LocalID" = list(
+      nodes = c("node", "capsule"),
+      edges = c("edge", "edge-labeled")
+    ),
+    "Path.LocalID: Label" = list(
+      nodes = c("Root.node: Shared", "Root.capsule"),
+      edges = c("Root.edge", "Root.edge-labeled: Related")
+    ),
+    "Path.LocalID" = list(
+      nodes = c("Root.node", "Root.capsule"),
+      edges = c("Root.edge", "Root.edge-labeled")
+    )
+  )
+
+  for (format in names(expected)) {
+    graph_tables <- as.graph_tables(table, label_format = format)
+    expect_identical(graph_tables$nodes$label, expected[[format]]$nodes)
+    expect_identical(graph_tables$edges$label, expected[[format]]$edges)
+  }
+
+  expect_error(as.graph_tables(table, label_format = "Unknown"), "label_format")
 })
 
 test_that("conversion ignores blank editing rows and supports reordered and renamed optional columns", {

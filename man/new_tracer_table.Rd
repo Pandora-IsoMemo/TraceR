@@ -16,9 +16,8 @@ An object of class \code{tracer_table} with a single \code{data} component.
 Creates a list-based \code{tracer_table} containing one data frame. By default,
 the data frame has six required character columns (\code{ID}, \code{Label}, \code{Type},
 \code{From}, \code{To}, and \verb{Unique identifier}) followed by five character columns
-named \code{Author}, \code{Status}, \code{Description}, \verb{Optional 4}, and \verb{Optional 5}.
-Optional column names may be changed by callers; the names in \code{data} are
-their sole source of truth.
+named \verb{Optional 1} through \verb{Optional 5}. Optional column names may be
+changed by callers; the names in \code{data} are their sole source of truth.
 }
 \details{
 Supplied data must satisfy the structural schema, but content validation is

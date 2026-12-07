@@ -6,6 +6,7 @@
 - Replaced path-keyed child tables with one network-wide canonical table using absolute hierarchical IDs.
 - Added selected-level table projections, network-wide Save/Reset, and capsule-aware JSON/ZIP import behavior.
 - Clipboard output now uses canonical IDs, and imports reject incompatible table schemas.
+- Graph labels can display local IDs, absolute IDs, labels, or combinations thereof.
 
 # TraceR 26.12.0
 

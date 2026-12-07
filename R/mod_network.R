@@ -8,6 +8,13 @@ mod_network_ui <- function(id) {
 
   tagList(
     tags$br(),
+    selectInput(
+      ns("label_format"),
+      "Display labels as",
+      choices = .tracer_graph_label_formats,
+      selected = .tracer_graph_default_label_format,
+      width = "100%"
+    ),
     uiOutput(ns("graph_status")),
     uiOutput(ns("flowchart_container")),
     textOutput(ns("clickMessage")),
@@ -65,7 +72,9 @@ mod_network_server <- function(id, private_key = NULL, public_key = NULL, curren
         return(NULL)
       }
 
-      graph_tables <- as.graph_tables(table)
+      label_format <- input$label_format
+      if (is.null(label_format)) label_format <- .tracer_graph_default_label_format
+      graph_tables <- as.graph_tables(table, label_format = label_format)
       result <- DiagrammeR::create_graph(directed = TRUE) |>
         DiagrammeR::add_global_graph_attrs(attr = "layout", value = "dot", attr_type = "graph") |>
         DiagrammeR::add_global_graph_attrs(attr = "rankdir", value = "TB", attr_type = "graph") |>
