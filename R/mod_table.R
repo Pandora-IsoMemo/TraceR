@@ -373,7 +373,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       pending <- pending_delete()
       pending_delete(NULL)
       if (is.null(pending)) return()
-      if (!tracer_network_data_identical(current_network(), pending$network)) {
+      if (!identical(current_network(), pending$network)) {
         showNotification("The network changed. Review the deletion again.", type = "warning")
         return()
       }
