@@ -157,7 +157,13 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
           buttons = list(list(
             extend = "copyHtml5",
             text = "Copy canonical table",
-            exportOptions = list(columns = copy_columns)
+            exportOptions = list(
+              columns = copy_columns,
+              format = list(header = DT::JS(sprintf(
+                "function(data, column) { return %s[column]; }",
+                jsonlite::toJSON(unname(names(view)), auto_unbox = FALSE)
+              )))
+            )
           )),
           columnDefs = list(
             list(targets = 2L, visible = FALSE),
