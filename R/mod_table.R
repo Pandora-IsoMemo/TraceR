@@ -76,6 +76,10 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     last_table_schema <- reactiveVal(NULL)
     proxy <- DT::dataTableProxy("table", session = session)
 
+    selected_path <- local({
+      requested_path <- selected_path
+      reactive(.tracer_network_resolve_path(current_network(), requested_path()))
+    })
     level_table <- reactive(get_tracer_table(current_network(), selected_path()))
 
     view_column_keys <- reactive({
