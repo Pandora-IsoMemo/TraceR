@@ -503,7 +503,7 @@ tracer_network_from_zip <- function(
   ordered_paths <- character()
   append_level <- function(path) {
     index <- match(path, table_paths)
-    if (is.na(index)) return(invisible(NULL))
+    if (is.na(index) || path %in% ordered_paths) return(invisible(NULL))
     ordered_paths <<- c(ordered_paths, path)
     table <- tables[[index]]$data
     children <- table$ID[!is.na(table$Type) & table$Type == "capsule"]
