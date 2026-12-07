@@ -99,7 +99,7 @@ as.graph_tables.tracer_table <- function(
   edge_rows <- which(!blank_rows & data$Type == "edge")
   element_ids <- data$ID[element_rows]
   graph_ids <- seq_along(element_rows)
-  id_map <- stats::setNames(as.integer(graph_ids), element_ids)
+  id_map <- stats::setNames(as.integer(graph_ids), .tracer_id_key(element_ids))
 
   node_type <- data$Type[element_rows]
   format_labels <- function(ids, labels) {
@@ -142,9 +142,11 @@ as.graph_tables.tracer_table <- function(
   )
 
   edge_labels <- format_labels(data$ID[edge_rows], data$Label[edge_rows])
+  from_keys <- .tracer_id_key(data$From[edge_rows])
+  to_keys <- .tracer_id_key(data$To[edge_rows])
   edges <- DiagrammeR::create_edge_df(
-    from = as.integer(unname(id_map[data$From[edge_rows]])),
-    to = as.integer(unname(id_map[data$To[edge_rows]])),
+    from = as.integer(unname(id_map[from_keys])),
+    to = as.integer(unname(id_map[to_keys])),
     rel = rep("edge", length(edge_rows)),
     label = edge_labels,
     tracer_id = data$ID[edge_rows],

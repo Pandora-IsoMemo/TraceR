@@ -182,6 +182,25 @@ test_that("validation errors and unresolved references prevent conversion", {
   expect_error(as.graph_tables(edge_reference), "validation errors")
 })
 
+test_that("graph endpoint lookups use case-folded and NFC-normalized IDs", {
+  decomposed_e_acute <- paste0("Root.e", intToUtf8(769))
+  table <- make_graph_table(
+    ids = c("N1", "é", "E1", "E2"),
+    labels = c("First", "Second", "links", "returns"),
+    types = c("node", "node", "edge", "edge"),
+    from = c(NA_character_, NA_character_, "Root.n1", decomposed_e_acute),
+    to = c(NA_character_, NA_character_, "Root.é", "Root.N1")
+  )
+
+  validation <- validate_tracer_table(table)
+  graph_tables <- as.graph_tables(table)
+
+  expect_equal(nrow(validation$errors), 0L)
+  expect_equal(nrow(validation$warnings), 0L)
+  expect_identical(graph_tables$edges$from, c(1L, 2L))
+  expect_identical(graph_tables$edges$to, c(2L, 1L))
+})
+
 test_that("converted tables build and render in DiagrammeR", {
   table <- make_graph_table(
     ids = c("capsule", "node-a", "node-b", "edge-a", "edge-b"),
