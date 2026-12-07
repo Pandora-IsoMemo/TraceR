@@ -288,3 +288,27 @@ test_that("a network can be imported as a nested capsule", {
   )
   expect_equal(nrow(validate_tracer_network(combined)$errors), 0L)
 })
+
+test_that("capsule import rejects newly introduced content errors only", {
+  rows <- function(ids, types, from = "", to = "") {
+    data <- new_tracer_table()$data[rep(1L, length(ids)), , drop = FALSE]
+    data[] <- ""
+    data$ID <- ids
+    data$Type <- types
+    data$From <- from
+    data$To <- to
+    data
+  }
+  destination <- new_tracer_network(rows(
+    c("Root.A", "Root.E"), c("node", "edge"),
+    from = c("", "Root.A"), to = c("", "Root.Imported.N1")
+  ))
+  imported <- new_tracer_network(rows("Root.N1", "node"))
+
+  expect_error(
+    import_tracer_network_as_capsule(destination, "Root", "Imported", imported),
+    "Cross-level"
+  )
+  unrelated <- import_tracer_network_as_capsule(destination, "Root", "Other", imported)
+  expect_true("Root.Other.N1" %in% unrelated$data$ID)
+})

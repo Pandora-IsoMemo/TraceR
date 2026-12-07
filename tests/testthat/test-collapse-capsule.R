@@ -126,3 +126,18 @@ test_that("generated collapse IDs with underscores are accepted", {
   expect_true(result$success)
   expect_true(all(grepl("_", result$promoted_ids$new_id, fixed = TRUE)))
 })
+
+test_that("collapse rejects promoted IDs that would resolve dangling references", {
+  network <- collapse_network_fixture()
+  dangling <- network$data[network$data$ID == "Root.E1", , drop = FALSE]
+  dangling$ID <- "Root.E2"
+  dangling$To <- "Root.C1_N1"
+  network <- new_tracer_network(rbind(network$data, dangling))
+
+  result <- collapse_tracer_capsule(network, "Root.C1")
+
+  expect_false(result$success)
+  expect_null(result$network)
+  expect_match(paste(result$issues$message, collapse = "\n"), "Root.C1_N1")
+  expect_true("Root.C1" %in% network$data$ID)
+})

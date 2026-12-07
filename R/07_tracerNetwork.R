@@ -772,6 +772,23 @@ collapse_tracer_capsule <- function(network, path) {
   )
 
   remaining <- data[-c(matches, connected), , drop = FALSE]
+  new_keys <- .tracer_id_key(unname(id_map))
+  remaining_edges <- which(!is.na(remaining$Type) & remaining$Type == "edge")
+  for (row in remaining_edges) {
+    for (field in c("From", "To")) {
+      reference <- remaining[[field]][[row]]
+      if (.tracer_table_is_missing(reference) ||
+          !.tracer_id_key(reference) %in% new_keys ||
+          length(.tracer_network_find_id(network, reference)) > 0L) {
+        next
+      }
+      return(fail(paste0(
+        "Cannot collapse capsule because edge '", remaining$ID[[row]],
+        "' has an unresolved ", field, " reference '", reference,
+        "' that would resolve to a promoted ID."
+      )))
+    }
+  }
   remaining <- .tracer_network_rewrite_map(remaining, id_map)
   candidate <- tryCatch(
     .tracer_network_validate_mapping(network, .tracer_network_from_data(remaining)),

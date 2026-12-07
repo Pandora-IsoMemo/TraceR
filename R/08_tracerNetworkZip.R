@@ -588,8 +588,13 @@ import_tracer_network_as_capsule <- function(
     source_ids
   )
   rebased <- .tracer_network_rewrite_map(imported_data, id_map)
-  .tracer_network_validate_mapping(
+  candidate <- .tracer_network_validate_mapping(
     updated,
     .tracer_network_from_data(rbind(.tracer_network_data(updated), rebased))
   )
+  # Pre-existing destination problems stay allowed; only newly introduced errors block the import.
+  previous <- validate_tracer_network(network)$errors$message
+  introduced <- setdiff(validate_tracer_network(candidate)$errors$message, previous)
+  if (length(introduced) > 0L) stop(paste(introduced, collapse = "\n"), call. = FALSE)
+  candidate
 }
