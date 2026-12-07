@@ -105,6 +105,8 @@ test_that("CSV export escapes formula-like cells without touching the source", {
   safe <- .tracer_table_csv_safe(data)
   expect_identical(safe$Label, c("'=HYPERLINK(\"x\")", "plain"))
   expect_identical(data$Label[1], "=HYPERLINK(\"x\")")
+  names(data)[names(data) == "Label"] <- "=cmd"
+  expect_true("'=cmd" %in% names(.tracer_table_csv_safe(data)))
 })
 
 test_that("deletion plans include affected edges and remove exact canonical rows", {

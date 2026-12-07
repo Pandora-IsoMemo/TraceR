@@ -252,5 +252,6 @@ tracer_table_from_signed_json <- function(json, public_key) {
     column
   }
   data[] <- lapply(data, escape)
+  names(data) <- escape(names(data))
   data
 }
