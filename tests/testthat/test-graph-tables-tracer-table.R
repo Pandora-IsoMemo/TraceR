@@ -63,7 +63,7 @@ test_that("nodes and capsules map to styled nodes and edges use mapped graph IDs
   expect_equal(graph_tables$nodes$tracer_unique_identifier, c("capsule-uid", "node-uid", "node-uid-2"))
   expect_equal(
     graph_tables$nodes$label,
-    c("Root.capsule-x", "Root.node-A: Same label", "Root.node-B: Same label")
+    c("capsule-x", "node-A: Same label", "node-B: Same label")
   )
   expect_equal(graph_tables$nodes$shape, c("box", "circle", "circle"))
   expect_equal(graph_tables$nodes$style, c("rounded,filled", "filled", "filled"))
@@ -80,7 +80,7 @@ test_that("nodes and capsules map to styled nodes and edges use mapped graph IDs
   expect_equal(graph_tables$edges$tracer_unique_identifier, c("edge-uid", "edge-uid-2", "edge-uid-3"))
   expect_equal(
     graph_tables$edges$label,
-    c("Root.edge-loop", "Root.edge-link: Contains", "Root.edge-parallel: Same label")
+    c("edge-loop", "edge-link: Contains", "edge-parallel: Same label")
   )
   expect_identical(table, original)
 })
@@ -96,8 +96,8 @@ test_that("empty node and edge labels fall back to their IDs", {
 
   graph_tables <- as.graph_tables(table)
 
-  expect_identical(graph_tables$nodes$label, "Root.node")
-  expect_identical(graph_tables$edges$label, "Root.edge")
+  expect_identical(graph_tables$nodes$label, "node")
+  expect_identical(graph_tables$edges$label, "edge")
 })
 
 test_that("graph label formats display IDs and labels as selected", {

@@ -8,7 +8,7 @@ test_that("Network module derives its graph from the shared tracer_table", {
       expect_equal(nrow(graph()$nodes_df), 6L)
       expect_equal(nrow(graph()$edges_df), 5L)
       expect_equal(DiagrammeR::get_node_df(graph())$tracer_id[1], "Root.N1")
-      expect_equal(DiagrammeR::get_node_df(graph())$label[1], "Root.N1: Research question")
+      expect_equal(DiagrammeR::get_node_df(graph())$label[1], "N1: Research question")
       expect_true(any(graph()$global_attrs$attr == "rankdir" & graph()$global_attrs$value == "TB"))
       expect_true(any(graph()$global_attrs$attr == "layout" & graph()$global_attrs$value == "dot"))
       expect_match(output$flowchart_container$html, "html-widget-output", fixed = TRUE)
@@ -21,7 +21,7 @@ test_that("Network module derives its graph from the shared tracer_table", {
       changed_data$To[changed_data$ID == "Root.E1"] <- "Root.N3"
       shared_table(new_tracer_table(changed_data))
       session$flushReact()
-      expect_equal(DiagrammeR::get_node_df(graph())$label[1], "Root.N1: Revised question")
+      expect_equal(DiagrammeR::get_node_df(graph())$label[1], "N1: Revised question")
       expect_equal(DiagrammeR::get_edge_df(graph())$to[1], 3L)
 
       session$setInputs(label_format = "LocalID")
