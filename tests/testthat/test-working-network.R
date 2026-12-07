@@ -46,3 +46,13 @@ test_that("replacement summary and target path follow the replacement content", 
   expect_true("Dangling" %in% summary$messages)
   expect_null(.tracer_replacement_summary(list(source = "example", notices = character(), warnings = character())))
 })
+
+test_that("replacements with duplicate or case-colliding capsule paths are rejected for every source", {
+  current <- app_network()
+  duplicated <- new_tracer_network(app_rows(c("Root.C1", "Root.c1"), c("capsule", "capsule")))
+  for (source in c("network_zip", "example", "session")) {
+    plan <- .tracer_plan_replacement(duplicated, current, source)
+    expect_false(plan$ok)
+    expect_match(plan$errors, "duplicate capsule paths")
+  }
+})

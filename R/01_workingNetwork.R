@@ -16,6 +16,19 @@
   .tracer_network_nearest_path(selected_path, tracer_network_paths(saved))
 }
 
+# Error message when capsule paths collide (case- and Unicode-insensitively), else NULL.
+# Colliding paths make level navigation ambiguous, so such networks are never installed.
+.tracer_duplicate_capsule_path_error <- function(network) {
+  paths <- tracer_network_paths(network)
+  keys <- .tracer_id_key(paths)
+  duplicated_paths <- unique(paths[keys %in% keys[duplicated(keys)]])
+  if (length(duplicated_paths) == 0L) return(NULL)
+  paste0(
+    "The network contains duplicate capsule paths; repair them before importing: ",
+    paste(duplicated_paths, collapse = ", "), "."
+  )
+}
+
 # Plans the installation of a whole network. `ok = FALSE` carries blocking errors;
 # otherwise `confirm` says whether the user must confirm before it replaces the working network.
 .tracer_plan_replacement <- function(
@@ -29,6 +42,8 @@
   unsaved = FALSE,
   always_confirm = FALSE
 ) {
+  path_error <- .tracer_duplicate_capsule_path_error(network)
+  if (!is.null(path_error)) return(list(ok = FALSE, errors = path_error))
   validation <- validate_tracer_network(network)
   # Sessions may be restored with errors so the user can repair them.
   if (nrow(validation$errors) > 0L && !identical(source, "session")) {

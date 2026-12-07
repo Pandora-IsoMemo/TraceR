@@ -84,6 +84,8 @@ updateInput <- function(input, output, session, uploaded_inputs) {
   if (!identical(names(updated$data), names(network$data))) {
     stop("Imported network optional column names must match the destination network.")
   }
+  path_error <- .tracer_duplicate_capsule_path_error(updated)
+  if (!is.null(path_error)) stop(path_error, call. = FALSE)
   updated
 }
 
@@ -95,6 +97,8 @@ updateInput <- function(input, output, session, uploaded_inputs) {
     stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
   }
   plan <- replace_tracer_network_level(network, path, upload$table)
+  path_error <- .tracer_duplicate_capsule_path_error(plan$network)
+  if (!is.null(path_error)) stop(path_error, call. = FALSE)
   list(
     plan = plan,
     replacement = list(
