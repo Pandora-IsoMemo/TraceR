@@ -137,7 +137,8 @@ edges affected by that deletion.
 
 The **Network Tree** displays the hierarchy. Select **Root** or a capsule to
 open that level in both the Table and Graph tabs. If there are unsaved changes,
-navigation asks you to save, discard, or cancel. **Add into current** creates a
+navigation asks you to save, discard, keep your edits and navigate anyway
+(useful for repairing an imported session), or cancel. **Add into current** creates a
 child capsule at the selected level; **Rename current** changes a capsule ID
 and all descendant absolute IDs; **Delete current capsule** removes that
 capsule, its descendants, and affected edges.

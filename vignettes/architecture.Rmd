@@ -19,47 +19,54 @@ historical roadmap. Update it when changing module interfaces, network
 ownership, replacement rules, persistence, or signature formats.
 
 TraceR is an R package containing a Shiny app. The root UI is `inst/app/ui.R`;
-the root server is `inst/app/server.R`. Installed packages contain that directory
+the root server is `inst/app/server.R`, which only wires modules together. Installed packages contain that directory
 as `app/`, and `startApplication()` runs it. The source-development entry point
 `inst/main.R` calls `devtools::load_all()` before starting the app.
 
 ## Ownership and module boundaries
 
 ```text
-Root server
-  working_network <---- selected-level projection
-       |                         |
-       +--> Network module       +--> Table module
-       |    graph projection          canonical edits/feedback
-       |    as.graph_tables()
-       |    DiagrammeR graph
-  saved_network -------------> network-wide Save/Reset
-  selected_path -------------> capsule tree/navigation
-  pending_replacement -------> confirmation --> working_network
-  operation_feedback --------> shared collapse report
-  inputs_to_restore ---------> updateInput(root input, root session)
-
-Sidebar actions/import requests --> Root server coordination
+Root server (wiring only)
+  Working-network module
+    working_network, saved_network, selected_path, unsaved_changes
+    save / reset / navigate / install, network_replaced counter
+       |
+       +--> Table module     selected-level projection, canonical edits
+       +--> Network module   as.graph_tables() --> DiagrammeR graph
+       +--> Sidebar module   capsule tree, ZIP/session handlers, action reactives
+       +--> Capsules module  add/rename/collapse/delete, shared feedback
+       +--> Import module    replacement gate, table JSON/ZIP/session import
+                              inputs_to_restore --> updateInput(root input, root session)
 ```
 
 | Owner | Source | Responsibility |
 |-------|--------|----------------|
-| Root UI/server | `inst/app/ui.R`, `inst/app/server.R` | Module wiring, working/saved networks, selected path, replacement confirmation, JSON verification, session restore, collapse coordination and shared feedback. |
+| Root UI/server | `inst/app/ui.R`, `inst/app/server.R` | Module wiring, key loading, forwarding sidebar events to the working-network module. |
+| Working-network module | `R/mod_working_network.R`, `R/01_workingNetwork.R` | Working/saved networks, selected path, Save/Reset/navigation dialogs, unsaved-change state. |
+| Capsules module | `R/mod_capsules.R`, `R/01_capsuleOperations.R` | Capsule add/rename/collapse/delete dialogs, shared operation feedback. |
+| Import module | `R/mod_import.R`, `R/02_appImport.R` | Replacement confirmation, table JSON verification and level import, ZIP/capsule import, session restore. |
+| Feedback helpers | `R/mod_feedback.R` | Operation-feedback panel, confirmation modals, message and key-loading helpers. |
 | Shared sidebar | `R/mod_sidebar.R` | Capsule tree/actions, network ZIP handlers, session import/download, action reactives. |
 | Table module | `R/mod_table.R` | Editable DT, row operations, optional-column renaming, table feedback, scroll behavior, table JSON download/import. |
 | Network module | `R/mod_network.R` | Reactive graph derivation, render availability, click feedback, pan/zoom. |
-| Table model | `R/04_tracerTable.R` | Schema constructor, validation, value-based comparison. |
-| Network model | `R/07_tracerNetwork.R` | One canonical network-wide table, absolute-ID/path projections, capsule operations, and network validation. |
-| Network ZIP | `R/08_tracerNetworkZip.R` | Whole-network ZIP import/export and importing a network as a capsule. |
-| Conversion | `R/05_graphTables.R` | Mapping TraceR rows into styled DiagrammeR node/edge tables. |
-| JSON and signatures | `R/06_tracerTableJson.R` | Pure table serialization, deserialization, signing, verification. |
+| Table model | `R/03_tracerTable.R` | Schema constructor, validation, value-based comparison. |
+| Network model | `R/01_tracerNetwork.R` | One canonical network-wide table, absolute-ID/path projections, capsule operations, and network validation. |
+| Network ZIP | `R/01_tracerNetworkZip.R` | Whole-network ZIP import/export and importing a network as a capsule. |
+| Conversion | `R/03_graphTables.R` | Mapping TraceR rows into styled DiagrammeR node/edge tables. |
+| JSON and signatures | `R/01_tracerTableJson.R` | Pure table serialization, deserialization, signing, verification, CSV-safe text. |
 | Configuration | `R/00_config.R`, `inst/config.yaml` | DataTools import/session configuration. |
+
+The `R/mod_*.R` files hold Shiny code; the `01_`/`02_` scripts named above hold
+the Shiny-free decision functions (save checks, replacement and rename plans,
+import planning) that the modules call. Test those functions directly rather
+than through `server.R`. The `R/02_import*.R` scripts are legacy graph-import
+code and are unused.
 
 The root UI has no module namespace. Each module namespaces its own controls.
 The sidebar receives the **root input object** for session downloads; its own
 input scope would not include the sibling Table and Network modules.
 
-The server owns the canonical `working_network` and `saved_network` values.
+The working-network module owns the canonical `working_network` and `saved_network` values.
 The Table and Network modules receive projections derived from the same
 network-wide table at `selected_path`; edits are written back to the canonical
 table. The sidebar receives network/path reactives for navigation and downloads
@@ -96,7 +103,7 @@ state without needing another Save.
 | Accepted session import | Full working network and selected path restored after dirty confirmation; application inputs are restored | Unchanged |
 | Any download | Unchanged | Unchanged |
 
-`request_replacement()` is the root's common gate for whole-network and session
+`request_replacement()` in the import module is the common gate for whole-network and session
 loads. It either applies a replacement immediately when clean or stores it in
 `pending_replacement` and opens confirmation. Cancel discards the pending
 request, not the current network. A session restores the complete working
@@ -187,9 +194,9 @@ inserted SVGs; click feedback maps numeric graph IDs back to TraceR IDs.
 
 ## Capsule operations and shared feedback
 
-The network model in `R/07_tracerNetwork.R` owns validation and transformations
+The network model in `R/01_tracerNetwork.R` owns validation and transformations
 of the canonical table. Add, rename, delete, and navigation are coordinated by
-the root server and sidebar. Absolute paths are derived from capsule IDs; there
+the capsules and working-network modules and the sidebar. Absolute paths are derived from capsule IDs; there
 is no separate working-to-saved path map.
 
 `collapse_tracer_capsule()` is a pure network transformation: it returns a
@@ -217,7 +224,7 @@ invariants.
 ## Whole-network ZIP format
 
 `tracer_network_to_zip()` and `tracer_network_from_zip()` in
-`R/08_tracerNetworkZip.R` exchange complete hierarchies. Each capsule path
+`R/01_tracerNetworkZip.R` exchange complete hierarchies. Each capsule path
 contains a `data.json` using the existing table JSON version 1 format, including
 one root table. The ZIP directories map to capsule levels; IDs and references
 inside each table remain absolute. Import validates paths, entry types,
@@ -372,6 +379,7 @@ pkgdown::build_site()
 | `test-tracer-table.R` | Eleven-column schema, incomplete states, IDs, edge warnings/errors. |
 | `test-tracer-network.R` | Canonical IDs, projections, capsule operations, network validation, and network-wide Save/Reset behavior. |
 | `test-collapse-capsule.R` | Atomic promotion, internal edge rewrites, removed boundary edges, nested paths and blocking cases. |
+| `test-working-network.R`, `test-capsule-operations.R`, `test-app-import.R` | Shiny-free decision functions: save/reset/navigation planning, capsule operation plans, level and session import planning. |
 | `test-tracer-network-zip.R` | Whole-network ZIP round-trips, capsule import, malformed archives and configured limits. |
 | `test-graph-tables-tracer-table.R` | Identity mapping, fixed appearance, missing labels, strict conversion. |
 | `test-mod-table.R` | Shared edits, row operations, optional-column names. |
