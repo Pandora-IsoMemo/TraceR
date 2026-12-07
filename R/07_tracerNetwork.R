@@ -247,9 +247,12 @@ validate_tracer_network <- function(network) {
     edge_owner <- .tracer_network_owner(data$ID[[row]])
     for (field in c("From", "To")) {
       reference <- data[[field]][[row]]
+      if (is.na(reference) || .tracer_table_is_missing(reference)) next
       target_rows <- .tracer_network_find_id(network, reference)
-      if (length(target_rows) != 1L) next
-      if (data$Type[[target_rows]] == "edge") {
+      if (length(target_rows) != 1L || is.na(target_rows)) next
+      target_type <- data$Type[[target_rows]]
+      if (is.na(target_type) || .tracer_table_is_missing(target_type)) next
+      if (target_type == "edge") {
         errors <- .tracer_network_append_issue(
           errors, edge_owner, row, field,
           paste0("Edge '", data$ID[[row]], "' cannot reference another edge.")
@@ -603,7 +606,7 @@ replace_tracer_network_level <- function(network, path, table) {
   rows_to_remove <- sort(unique(c(removed_rows, removed_edge_rows)))
   candidate <- .tracer_network_validate_mapping(
     network,
-    .tracer_network_from_data(rbind(data[-rows_to_remove, , drop = FALSE], imported))
+    .tracer_network_from_data(rbind(data[setdiff(seq_len(nrow(data)), rows_to_remove), , drop = FALSE], imported))
   )
   validation <- validate_tracer_network(candidate)
   if (nrow(validation$errors) > 0L) {
@@ -806,4 +809,32 @@ tracer_network_data_identical <- function(x, y) {
 #' @export
 tracer_network_delete_plan <- function(network, id, row = NULL) {
   .tracer_network_delete_plan(network, id, row)
+}
+
+.tracer_network_parent_path <- function(path) {
+  components <- strsplit(path, ".", fixed = TRUE)[[1]]
+  if (length(components) <= 2L) "Root" else paste(components[-length(components)], collapse = ".")
+}
+
+# Nearest existing ancestor of `path`, falling back to the root.
+.tracer_network_nearest_path <- function(path, paths) {
+  while (!path %in% paths && !identical(path, "Root")) {
+    path <- if (grepl(".", path, fixed = TRUE)) {
+      sub("\\.[^.]*$", "", path)
+    } else {
+      "Root"
+    }
+  }
+  path
+}
+
+.tracer_collapse_failure_result <- function(path, error) {
+  c(
+    list(
+      success = FALSE, network = NULL,
+      issues = .tracer_network_issue(path, NA_integer_, "operation", conditionMessage(error)),
+      path = path
+    ),
+    .tracer_collapse_empty_report()
+  )
 }

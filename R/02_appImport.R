@@ -1,0 +1,73 @@
+# Helpers that read user uploads in the standalone TraceR app (internal).
+
+#' Update input with uploaded input
+#'
+#' @param input shiny input
+#' @param output shiny output
+#' @param session shiny session
+#' @param uploaded_inputs reactive, uploaded inputs
+#'
+#' @export
+updateInput <- function(input, output, session, uploaded_inputs) {
+  observe({
+    logDebug("updateInput: Send uploaded_inputs")
+
+    ## update inputs ----
+    input_ids <- names(uploaded_inputs())
+    input_ids <- input_ids[input_ids %in% names(input)]
+
+    for (input_id in input_ids) {
+      session$sendInputMessage(input_id, list(value = uploaded_inputs()[[input_id]]))
+    }
+  }) %>% bindEvent(uploaded_inputs())
+}
+
+.tracer_first_upload_path <- function(uploaded) {
+  if (!is.list(uploaded) || is.null(uploaded$datapath) ||
+      length(uploaded$datapath) == 0L || is.na(uploaded$datapath[[1L]])) {
+    return(NULL)
+  }
+  uploaded$datapath[[1L]]
+}
+
+# Reads one uploaded table JSON (plain or signed) into a tracer_table.
+.tracer_read_uploaded_table <- function(imported, public_key) {
+  if (is.list(imported) && any(c("nodes_df", "edges_df") %in% names(imported))) {
+    stop("Legacy graph JSON is not supported. Import a tracer_table JSON file.", call. = FALSE)
+  }
+  if (is.list(imported) && !identical(imported$format, "tracer_table_signed") &&
+      any(c("signature", "algorithm") %in% names(imported))) {
+    stop("Signed table JSON must use the tracer_table_signed envelope.", call. = FALSE)
+  }
+  signed <- is.list(imported) && identical(imported$format, "tracer_table_signed")
+  list(
+    table = if (signed) {
+      tracer_table_from_signed_json(imported, public_key)
+    } else {
+      tracer_table_from_json(imported)
+    },
+    signed = signed
+  )
+}
+
+# Extracts and validates the network stored in an uploaded session bundle.
+# Returns NULL when the session holds no network; errors on malformed content.
+.tracer_restore_session_network <- function(session_data) {
+  imported <- if (is.list(session_data)) session_data[["tracer_network"]] else NULL
+  path <- if (is.list(session_data)) session_data[["selected_path"]] else NULL
+  if (is.null(imported) && is.list(session_data) &&
+      inherits(session_data[["tracer_table"]], "tracer_table")) {
+    imported <- list(data = session_data[["tracer_table"]]$data)
+    path <- "Root"
+  }
+  if (is.null(imported)) return(NULL)
+  if (!is.list(imported) || !identical(names(imported), "data") || !is.data.frame(imported$data)) {
+    stop("The session must contain a canonical network-wide data table.")
+  }
+  network <- new_tracer_network(imported$data)
+  if (!is.character(path) || length(path) != 1L || is.na(path) ||
+      !path %in% tracer_network_paths(network)) {
+    stop("The session's selected_path does not identify a network level.")
+  }
+  list(network = network, path = path, validation = validate_tracer_network(network))
+}

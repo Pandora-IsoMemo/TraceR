@@ -47,77 +47,7 @@ shinyServer(function(input, output, session) {
     )
   }
 
-  report_table <- function(data, columns) {
-    if (is.null(data) || nrow(data) == 0L) return(NULL)
-    tags$table(
-      class = "table table-condensed table-striped",
-      tags$thead(tags$tr(lapply(unname(columns), tags$th))),
-      tags$tbody(lapply(seq_len(nrow(data)), function(row) {
-        tags$tr(lapply(names(columns), function(field) tags$td(data[[field]][row])))
-      }))
-    )
-  }
-
-  output$operation_feedback <- renderUI({
-    feedback <- operation_feedback()
-    if (is.null(feedback)) return(NULL)
-    result <- feedback$result
-    title <- if (isTRUE(result$success)) {
-      paste0("Capsule ", feedback$path_label, " collapsed")
-    } else {
-      paste0("Could not collapse capsule ", feedback$path_label)
-    }
-    summary <- if (isTRUE(result$success)) {
-      counts <- result$summary
-      tags$ul(
-        tags$li(paste(counts$promoted_nodes, "nodes promoted")),
-        tags$li(paste(counts$promoted_internal_edges, "internal edges promoted")),
-        tags$li(paste(counts$promoted_capsules, "nested capsules promoted")),
-        tags$li(paste(counts$removed_edges, "edges removed")),
-        tags$li("No replacement edges were created.")
-      )
-    } else {
-      tags$p("No changes have been made to the network.")
-    }
-    details <- list()
-    if (!isTRUE(result$success) && nrow(result$issues) > 0L) {
-      details <- c(details, list(tags$ul(lapply(seq_len(nrow(result$issues)), function(row) {
-        issue <- result$issues[row, ]
-        tags$li(tags$strong(paste0(issue$path, " / ", issue$field, ": ")), issue$message)
-      }))))
-    }
-    if (nrow(result$promoted_ids) > 0L) {
-      details <- c(details, list(tags$details(
-        tags$summary("Promoted IDs"),
-        report_table(result$promoted_ids, c(old_id = "Original ID", new_id = "Promoted ID", type = "Type"))
-      )))
-    }
-    if (nrow(result$updated_paths) > 0L) {
-      details <- c(details, list(tags$details(
-        tags$summary("Updated capsule paths"),
-        report_table(result$updated_paths, c(old_path = "Original path", new_path = "New path"))
-      )))
-    }
-    if (nrow(result$removed_edges) > 0L) {
-      details <- c(details, list(tags$details(
-        tags$summary(paste("Inspect all", nrow(result$removed_edges), "removed edges")),
-        report_table(result$removed_edges, c(id = "Edge ID", from = "From", to = "To"))
-      )))
-    }
-    tags$div(
-      class = paste("alert", if (isTRUE(result$success)) "alert-info" else "alert-danger",
-                    "operation-feedback"),
-      role = if (isTRUE(result$success)) "status" else "alert",
-      tags$div(
-        class = "clearfix",
-        actionButton("dismiss_operation_feedback", "Dismiss", class = "close"),
-        tags$strong(title)
-      ),
-      if (isTRUE(result$success)) tags$p("Changes are unsaved until Save is selected."),
-      summary,
-      if (length(details) > 0L) tags$div(details)
-    )
-  })
+  output$operation_feedback <- renderUI(TraceR:::.tracer_operation_feedback_ui(operation_feedback()))
 
   save_network_table <- function() {
     validation <- validate_tracer_network(working_network())
@@ -139,25 +69,8 @@ shinyServer(function(input, output, session) {
   }
 
   reset_network_table <- function() {
-    previous_path <- selected_path()
     restored <- saved_network()
-    paths <- tracer_network_paths(restored)
-    if (!previous_path %in% paths) {
-      components <- strsplit(previous_path, ".", fixed = TRUE)[[1]]
-      ancestors <- if (length(components) > 1L) {
-        vapply(seq_len(length(components) - 1L), function(index) {
-          paste(components[seq_len(index)], collapse = ".")
-        }, character(1))
-      } else {
-        character()
-      }
-      valid_ancestors <- ancestors[ancestors %in% paths]
-      previous_path <- if (length(valid_ancestors) > 0L) {
-        valid_ancestors[[length(valid_ancestors)]]
-      } else {
-        "Root"
-      }
-    }
+    previous_path <- TraceR:::.tracer_network_nearest_path(selected_path(), tracer_network_paths(restored))
     working_network(restored)
     selected_path(previous_path)
     operation_feedback(NULL)
@@ -169,19 +82,6 @@ shinyServer(function(input, output, session) {
       stop("The selected capsule no longer exists.", call. = FALSE)
     }
     selected_path(path)
-  }
-
-  parent_capsule_path <- function(path) {
-    components <- strsplit(path, ".", fixed = TRUE)[[1]]
-    if (length(components) <= 2L) "Root" else paste(components[-length(components)], collapse = ".")
-  }
-
-  network_zip_upload_path <- function(uploaded) {
-    if (!is.list(uploaded) || is.null(uploaded$datapath) ||
-        length(uploaded$datapath) == 0L || is.na(uploaded$datapath[[1L]])) {
-      return(NULL)
-    }
-    uploaded$datapath[[1L]]
   }
 
   apply_replacement <- function(replacement) {
@@ -255,16 +155,14 @@ shinyServer(function(input, output, session) {
       return(invisible(NULL))
     }
     pending_replacement(replacement)
-    showModal(modalDialog(
-      title = if (isTRUE(unsaved_changes())) "Replace unsaved network?" else "Confirm network import",
+    showModal(TraceR:::.tracer_confirm_modal(
+      if (isTRUE(unsaved_changes())) "Replace unsaved network?" else "Confirm network import",
       tags$p("The working network will be replaced."),
       if (length(notices) > 0L) tags$ul(lapply(notices, tags$li)),
       if (length(warnings) > 0L) tags$ul(lapply(warnings, tags$li)),
-      footer = tagList(
-        actionButton("cancel_table_replacement", "Cancel"),
-        actionButton("confirm_table_replacement", "Replace network", class = "btn-warning")
-      ),
-      easyClose = FALSE
+      cancel_id = "cancel_table_replacement",
+      confirm_id = "confirm_table_replacement",
+      confirm_label = "Replace network"
     ))
     invisible(NULL)
   }
@@ -296,7 +194,7 @@ shinyServer(function(input, output, session) {
   observeEvent(input$dismiss_operation_feedback, operation_feedback(NULL), ignoreInit = TRUE)
 
   observeEvent(sidebar$import_network(), {
-    archive_path <- network_zip_upload_path(sidebar$network_zip_file())
+    archive_path <- TraceR:::.tracer_first_upload_path(sidebar$network_zip_file())
     if (is.null(archive_path)) {
       show_messages("Network import failed", "Choose a ZIP archive first.", "warning")
       return()
@@ -314,7 +212,7 @@ shinyServer(function(input, output, session) {
   }, ignoreInit = TRUE)
 
   observeEvent(sidebar$import_network_as_capsule(), {
-    archive_path <- network_zip_upload_path(sidebar$network_zip_file())
+    archive_path <- TraceR:::.tracer_first_upload_path(sidebar$network_zip_file())
     if (is.null(archive_path)) {
       show_messages("Capsule import failed", "Choose a ZIP archive first.", "warning")
       return()
@@ -348,14 +246,12 @@ shinyServer(function(input, output, session) {
 
   observeEvent(sidebar$reset_table(), {
     if (!isTRUE(unsaved_changes())) return()
-    showModal(modalDialog(
-      title = "Discard unsaved changes?",
+    showModal(TraceR:::.tracer_confirm_modal(
+      "Discard unsaved changes?",
       tags$p("The complete working network will be restored from its last Save."),
-      footer = tagList(
-        actionButton("cancel_table_reset", "Cancel"),
-        actionButton("confirm_table_reset", "Reset", class = "btn-warning")
-      ),
-      easyClose = FALSE
+      cancel_id = "cancel_table_reset",
+      confirm_id = "confirm_table_reset",
+      confirm_label = "Reset"
     ))
   }, ignoreInit = TRUE)
 
@@ -366,56 +262,44 @@ shinyServer(function(input, output, session) {
   }, ignoreInit = TRUE)
   observeEvent(input$cancel_table_reset, removeModal(), ignoreInit = TRUE)
 
-  observeEvent(input$save_navigation, {
+  take_pending_navigation <- function() {
     path <- pending_navigation()
     removeModal()
     pending_navigation(NULL)
-    if (is.null(path) || !isTRUE(save_network_table())) return()
-    if (!path %in% tracer_network_paths(working_network())) {
-      show_messages("Navigation cancelled", "The target capsule no longer exists.", "warning")
-      return()
+    path
+  }
+
+  navigate_if_exists <- function(path, message) {
+    if (!is.null(path) && path %in% tracer_network_paths(working_network())) {
+      select_path(path)
+    } else {
+      show_messages("Navigation cancelled", message, "warning")
     }
-    select_path(path)
+  }
+
+  observeEvent(input$save_navigation, {
+    path <- take_pending_navigation()
+    if (is.null(path) || !isTRUE(save_network_table())) return()
+    navigate_if_exists(path, "The target capsule no longer exists.")
   }, ignoreInit = TRUE)
 
   observeEvent(input$discard_navigation, {
-    path <- pending_navigation()
-    removeModal()
-    pending_navigation(NULL)
+    path <- take_pending_navigation()
     reset_network_table()
-    if (!is.null(path) && path %in% tracer_network_paths(working_network())) {
-      select_path(path)
-    } else {
-      show_messages("Navigation cancelled", "The target capsule no longer exists after Reset.", "warning")
-    }
+    navigate_if_exists(path, "The target capsule no longer exists after Reset.")
   }, ignoreInit = TRUE)
 
   observeEvent(input$keep_navigation, {
-    path <- pending_navigation()
-    removeModal()
-    pending_navigation(NULL)
-    if (!is.null(path) && path %in% tracer_network_paths(working_network())) {
-      select_path(path)
-    } else {
-      show_messages("Navigation cancelled", "The target capsule no longer exists.", "warning")
-    }
+    navigate_if_exists(take_pending_navigation(), "The target capsule no longer exists.")
   }, ignoreInit = TRUE)
 
-  observeEvent(input$cancel_navigation, {
-    pending_navigation(NULL)
-    removeModal()
-  }, ignoreInit = TRUE)
+  observeEvent(input$cancel_navigation, take_pending_navigation(), ignoreInit = TRUE)
 
   observeEvent(sidebar$add_capsule(), {
     id <- sidebar$new_capsule_id()
     tryCatch({
       working_network(add_tracer_capsule(working_network(), selected_path(), id))
-      if (grepl("_", id, fixed = TRUE)) {
-        showNotification(
-          "A single underscore is allowed and is also used in IDs generated by capsule collapsing.",
-          type = "warning"
-        )
-      }
+      TraceR:::.tracer_notify_underscore_id(id)
     }, error = function(error) {
       show_messages("Could not add capsule", conditionMessage(error), "error")
     })
@@ -428,7 +312,7 @@ shinyServer(function(input, output, session) {
       return()
     }
     new_id <- sidebar$rename_capsule_id()
-    new_path <- paste0(parent_capsule_path(path), ".", TraceR:::.tracer_nfc(new_id))
+    new_path <- paste0(TraceR:::.tracer_network_parent_path(path), ".", TraceR:::.tracer_nfc(new_id))
     tryCatch({
       updated <- rename_tracer_capsule(working_network(), path, new_id)
       current_feedback <- operation_feedback()
@@ -441,12 +325,7 @@ shinyServer(function(input, output, session) {
       }
       working_network(updated)
       select_path(new_path)
-      if (grepl("_", new_id, fixed = TRUE)) {
-        showNotification(
-          "A single underscore is allowed and is also used in IDs generated by capsule collapsing.",
-          type = "warning"
-        )
-      }
+      TraceR:::.tracer_notify_underscore_id(new_id)
     }, error = function(error) {
       show_messages("Could not rename capsule", conditionMessage(error), "error")
     })
@@ -459,16 +338,14 @@ shinyServer(function(input, output, session) {
       return()
     }
     pending_capsule_collapse(path)
-    showModal(modalDialog(
-      title = paste("Collapse capsule", path, "?"),
+    showModal(TraceR:::.tracer_confirm_modal(
+      paste("Collapse capsule", path, "?"),
       tags$p("Direct contents will be promoted using underscore notation."),
       tags$p("Edges directly connected to the capsule will be removed; no replacement edges will be created."),
       tags$p("Changes remain unsaved until Save."),
-      footer = tagList(
-        actionButton("cancel_capsule_collapse", "Cancel"),
-        actionButton("confirm_capsule_collapse", "Collapse capsule", class = "btn-warning")
-      ),
-      easyClose = FALSE
+      cancel_id = "cancel_capsule_collapse",
+      confirm_id = "confirm_capsule_collapse",
+      confirm_label = "Collapse capsule"
     ))
   }, ignoreInit = TRUE)
 
@@ -477,20 +354,9 @@ shinyServer(function(input, output, session) {
     pending_capsule_collapse(NULL)
     removeModal()
     if (is.null(path)) return()
-    parent <- parent_capsule_path(path)
+    parent <- TraceR:::.tracer_network_parent_path(path)
     result <- tryCatch(collapse_tracer_capsule(working_network(), path), error = identity)
-    if (inherits(result, "error")) {
-      result <- c(
-        list(
-          success = FALSE, network = NULL,
-          issues = TraceR:::.tracer_network_issue(
-            path, NA_integer_, "operation", conditionMessage(result)
-          ),
-          path = path
-        ),
-        TraceR:::.tracer_collapse_empty_report()
-      )
-    }
+    if (inherits(result, "error")) result <- TraceR:::.tracer_collapse_failure_result(path, result)
     if (isTRUE(result$success)) {
       working_network(result$network)
       select_path(parent)
@@ -512,17 +378,15 @@ shinyServer(function(input, output, session) {
     tryCatch({
       plan <- tracer_network_delete_plan(working_network(), path)
       pending_capsule_deletion(list(network = working_network(), plan = plan))
-      showModal(modalDialog(
-        title = "Delete capsule subtree?",
+      showModal(TraceR:::.tracer_confirm_modal(
+        "Delete capsule subtree?",
         tags$p("The following elements and descendants will be deleted:"),
         tags$ul(lapply(plan$deleted_ids, tags$li)),
         tags$p(paste(nrow(plan$removed_edges), "affected edges will also be removed:")),
         if (nrow(plan$removed_edges) > 0L) tags$ul(lapply(plan$removed_edges$id, tags$li)),
-        footer = tagList(
-          actionButton("cancel_capsule_deletion", "Cancel"),
-          actionButton("confirm_capsule_deletion", "Delete subtree", class = "btn-warning")
-        ),
-        easyClose = FALSE
+        cancel_id = "cancel_capsule_deletion",
+        confirm_id = "confirm_capsule_deletion",
+        confirm_label = "Delete subtree"
       ))
     }, error = function(error) {
       show_messages("Could not prepare capsule deletion", conditionMessage(error), "error")
@@ -538,7 +402,7 @@ shinyServer(function(input, output, session) {
       show_messages("Network changed", "Review the deletion consequences again.", "warning")
       return()
     }
-    parent <- parent_capsule_path(pending$plan$id)
+    parent <- TraceR:::.tracer_network_parent_path(pending$plan$id)
     working_network(remove_tracer_element(working_network(), pending$plan$id))
     select_path(parent)
   }, ignoreInit = TRUE)
@@ -563,23 +427,11 @@ shinyServer(function(input, output, session) {
     req(length(uploaded) > 0L)
     imported <- uploaded[[1L]]
     tryCatch({
-      if (is.list(imported) && any(c("nodes_df", "edges_df") %in% names(imported))) {
-        stop("Legacy graph JSON is not supported. Import a tracer_table JSON file.", call. = FALSE)
-      }
-      if (is.list(imported) && !identical(imported$format, "tracer_table_signed") &&
-          any(c("signature", "algorithm") %in% names(imported))) {
-        stop("Signed table JSON must use the tracer_table_signed envelope.", call. = FALSE)
-      }
-      signed <- is.list(imported) && identical(imported$format, "tracer_table_signed")
-      table <- if (signed) {
-        tracer_table_from_signed_json(imported, public_key)
-      } else {
-        tracer_table_from_json(imported)
-      }
-      replacement <- replace_tracer_network_level(working_network(), selected_path(), table)
+      upload <- TraceR:::.tracer_read_uploaded_table(imported, public_key)
+      replacement <- replace_tracer_network_level(working_network(), selected_path(), upload$table)
       pending_replacement(list(
         network = replacement$network,
-        source = if (signed) "signed_json" else "unsigned_json",
+        source = if (upload$signed) "signed_json" else "unsigned_json",
         notices = c(
           paste(length(replacement$removed_ids), "existing elements will be removed."),
           paste(nrow(replacement$removed_edges), "affected edges will also be removed.")
@@ -588,9 +440,9 @@ shinyServer(function(input, output, session) {
         inputs = NULL,
         selected_path = selected_path()
       ))
-      showModal(modalDialog(
-        title = "Replace selected hierarchy level?",
-        tags$p(paste("The selected level's contents and descendants will be replaced.")),
+      showModal(TraceR:::.tracer_confirm_modal(
+        "Replace selected hierarchy level?",
+        tags$p("The selected level's contents and descendants will be replaced."),
         tags$p(paste(length(replacement$removed_ids), "existing elements will be removed:")),
         tags$ul(lapply(replacement$removed_ids, tags$li)),
         tags$p(paste(nrow(replacement$removed_edges), "affected edges will also be removed:")),
@@ -598,11 +450,9 @@ shinyServer(function(input, output, session) {
           tags$ul(lapply(replacement$removed_edges$id, tags$li))
         },
         if (length(replacement$warnings) > 0L) tags$ul(lapply(replacement$warnings, tags$li)),
-        footer = tagList(
-          actionButton("cancel_table_replacement", "Cancel"),
-          actionButton("confirm_table_replacement", "Replace level", class = "btn-warning")
-        ),
-        easyClose = FALSE
+        cancel_id = "cancel_table_replacement",
+        confirm_id = "confirm_table_replacement",
+        confirm_label = "Replace level"
       ))
     }, error = function(error) {
       show_messages("Network table import failed", conditionMessage(error), "error")
@@ -629,49 +479,24 @@ shinyServer(function(input, output, session) {
     uploaded <- sidebar$uploaded_session()
     req(length(uploaded) > 0L)
     session_bundle <- uploaded[[1L]]
-    session_data <- session_bundle[["data"]]
-    imported_network <- if (is.list(session_data)) session_data[["tracer_network"]] else NULL
-    if (is.null(imported_network) && is.list(session_data) &&
-        inherits(session_data[["tracer_table"]], "tracer_table")) {
-      imported_network <- tryCatch(
-        new_tracer_network(session_data[["tracer_table"]]$data),
-        error = function(error) error
-      )
-      if (inherits(imported_network, "error")) {
-        show_messages("Invalid session table", conditionMessage(imported_network), "error")
-        return()
-      }
-      session_data[["selected_path"]] <- "Root"
-    }
-    if (is.null(imported_network)) {
+    restored <- tryCatch(
+      TraceR:::.tracer_restore_session_network(session_bundle[["data"]]),
+      error = function(error) error
+    )
+    if (is.null(restored)) {
       show_messages("Unsupported session", "This session does not contain a TraceR network.", "warning")
       return()
     }
-    restored <- tryCatch({
-      if (!is.list(imported_network) ||
-          !identical(names(imported_network), "data") ||
-          !is.data.frame(imported_network$data)) {
-        stop("The session must contain a canonical network-wide data table.")
-      }
-      network <- new_tracer_network(imported_network$data)
-      path <- session_data[["selected_path"]]
-      if (!is.character(path) || length(path) != 1L || is.na(path) ||
-          !path %in% tracer_network_paths(network)) {
-        stop("The session's selected_path does not identify a network level.")
-      }
-      list(network = network, path = path)
-    }, error = function(error) error)
     if (inherits(restored, "error")) {
       show_messages("Invalid session network", conditionMessage(restored), "error")
       return()
     }
     session_inputs <- session_bundle[["inputs"]]
-    validation <- validate_tracer_network(restored$network)
     request_replacement(
       restored$network,
       source = "session",
-      notices = validation$errors$message,
-      warnings = validation$warnings$message,
+      notices = restored$validation$errors$message,
+      warnings = restored$validation$warnings$message,
       inputs = if (is.null(session_inputs)) list() else session_inputs,
       selected = restored$path
     )

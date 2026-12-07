@@ -118,6 +118,27 @@ test_that("selected-level replacement rebases IDs and rejects schema mismatches"
   )
 })
 
+test_that("importing into an empty capsule preserves all other rows", {
+  network <- add_tracer_capsule(canonical_test_network(), "Root", "Empty")
+  imported <- new_tracer_table(canonical_test_rows("Root.New", "node"))
+  replacement <- replace_tracer_network_level(network, "Root.Empty", imported)
+
+  expect_true("Root.Empty.New" %in% replacement$network$data$ID)
+  expect_true(all(network$data$ID %in% replacement$network$data$ID))
+})
+
+test_that("validation skips missing edge endpoints and target types", {
+  data <- canonical_test_rows(
+    c("Root.N1", "Root.N2", "Root.E1", "Root.E2"),
+    c("node", "", "edge", "edge"),
+    from = c("", "", "Root.N1", "Root.N1"),
+    to = c("", "", NA_character_, "Root.N2")
+  )
+  validation <- validate_tracer_network(new_tracer_network(data))
+
+  expect_s3_class(validation$errors, "data.frame")
+})
+
 test_that("network equality ignores row order but preserves schema and values", {
   network <- canonical_test_network()
   reordered <- .tracer_network_from_data(network$data[nrow(network$data):1L, , drop = FALSE])
