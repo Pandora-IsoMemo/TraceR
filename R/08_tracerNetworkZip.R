@@ -566,9 +566,16 @@ import_tracer_network_as_capsule <- function(
   imported_data <- imported_data[, destination_columns, drop = FALSE]
   updated <- add_tracer_capsule(network, parent_path, capsule_id)
   child_path <- .tracer_network_join(parent_path, .tracer_nfc(capsule_id))
+  edge_rows <- which(!is.na(imported_data$Type) & imported_data$Type == "edge")
+  source_ids <- unique(c(
+    imported_data$ID,
+    imported_data$From[edge_rows],
+    imported_data$To[edge_rows]
+  ))
+  source_ids <- source_ids[!.tracer_table_is_missing(source_ids)]
   id_map <- stats::setNames(
-    paste0(child_path, substring(imported_data$ID, nchar(.tracer_network_root) + 1L)),
-    imported_data$ID
+    paste0(child_path, substring(source_ids, nchar(.tracer_network_root) + 1L)),
+    source_ids
   )
   rebased <- .tracer_network_rewrite_map(imported_data, id_map)
   .tracer_network_validate_mapping(
