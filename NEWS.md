@@ -1,5 +1,31 @@
 # TraceR (development version)
 
+# TraceR 26.12.1
+
+## Updates
+- Network model:
+  - One canonical network table with absolute IDs (`Root.…`) replaces path-keyed child tables (#42); `Root` is reserved and IDs are compared case- and Unicode-insensitively.
+  - Added `replace_tracer_network_level()`, `rename_tracer_element()`, `remove_tracer_element()` and `tracer_network_delete_plan()`.
+- Capsules and navigation:
+  - Sidebar capsule management (add, rename, collapse, delete) with confirmation dialogs; collapse and delete validate content and references first.
+  - Selected-level table projections with network-wide Save/Reset.
+- Import and sessions:
+  - JSON import rebases imported and unresolved same-level IDs; ZIP capsule import rejects newly introduced errors; incompatible schemas are rejected.
+  - Sessions with errors load for repair; "Navigate, keep edits" allows switching levels without Save or Reset.
+- Editing:
+  - Node renames update edge endpoints, edge renames change only the edge ID, and pre-existing duplicate IDs can be repaired row by row.
+  - Cell edits keep filters, ordering and selection; Add row clears filters and scrolls to the new row; optional columns named `Local ID` or `Path` stay editable.
+- Export:
+  - Clipboard output uses canonical IDs.
+  - CSV prefixes formula-like cells and headers with an apostrophe; JSON and the network keep original values.
+  - Graph labels can show local IDs, absolute IDs, labels, or combinations.
+
+## Breaking changes
+- Records now need absolute IDs starting with `Root.`. JSON, ZIP and session files from earlier versions that store local IDs are not converted automatically. Edit the IDs in the file to the absolute form (for example `N1` becomes `Root.N1`, and `C1.N1` becomes `Root.C1.N1`) before importing; invalid files are rejected with the offending IDs listed.
+- Imports whose optional column names differ from the network's are rejected instead of being renamed. Make the names consistent in the JSON first.
+- The path-keyed network API and per-level table state were removed. Code using `tracer_network_path_map()`, `tracer_network_register_paths()`, `tracer_network_save_table()` or `tracer_network_reset_table()` must use the canonical network with `get_tracer_table()` and `set_tracer_table()`.
+- Sessions saved with per-level tables are not restored; only sessions holding a single table or the canonical network are supported.
+
 # TraceR 26.12.0
 
 ## Updates

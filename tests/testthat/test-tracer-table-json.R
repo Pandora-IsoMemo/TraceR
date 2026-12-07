@@ -1,8 +1,8 @@
 test_that("tracer_table JSON round-trips all columns, order, nulls, and Unicode", {
   table <- createExampleTracerTable()
-  table$data$Author[1] <- NA_character_
+  table$data[["Optional 1"]][1] <- NA_character_
   table$data[["Optional 5"]][2] <- ""
-  table$data$Description[3] <- paste0("Data ", intToUtf8(233), " ", intToUtf8(0x1F680))
+  table$data[["Optional 3"]][3] <- paste0("Data ", intToUtf8(233), " ", intToUtf8(0x1F680))
   names(table$data)[7:11] <- c("Author name", "Status", "Notes", "Optional 4", "Optional 5")
   table$data <- table$data[c("Notes", "ID", "Label", "Type", "From", "To", "Unique identifier", "Author name", "Status", "Optional 4", "Optional 5")]
 
@@ -14,6 +14,17 @@ test_that("tracer_table JSON round-trips all columns, order, nulls, and Unicode"
   expect_true(grepl('"Author name":null', json, fixed = TRUE))
   expect_true(grepl(paste0(intToUtf8(233), " ", intToUtf8(0x1F680)), json, fixed = TRUE))
   expect_identical(tracer_table_from_json(charToRaw(json))$data, table$data)
+})
+
+test_that("example tables use the empty table's optional-column schema", {
+  expect_identical(
+    names(createExampleTracerTable()$data),
+    names(new_tracer_table()$data)
+  )
+  expect_identical(
+    names(createExampleTracerNetwork()$data),
+    names(new_tracer_table()$data)
+  )
 })
 
 test_that("empty tracer_tables retain their custom column schema", {

@@ -52,9 +52,20 @@
   if (identical(path, "")) return(TRUE)
   components <- strsplit(path, "/", fixed = TRUE)[[1]]
   all(vapply(components, function(component) {
-    is.null(.tracer_table_id_error(component)) &&
+    is.null(.tracer_local_id_error(component)) &&
       is.null(.tracer_capsule_id_error(component))
   }, logical(1)))
+}
+
+.tracer_network_path_to_zip <- function(path) {
+  if (identical(path, .tracer_network_root)) return("")
+  relative <- substring(path, nchar(.tracer_network_root) + 2L)
+  gsub(".", "/", relative, fixed = TRUE)
+}
+
+.tracer_network_path_from_zip <- function(path) {
+  if (identical(path, "")) return(.tracer_network_root)
+  paste0(.tracer_network_root, ".", gsub("/", ".", path, fixed = TRUE))
 }
 
 .tracer_network_zip_read_table <- function(
@@ -124,7 +135,8 @@ tracer_network_to_zip <- function(network, file) {
     stop("'file' must be one non-empty path.", call. = FALSE)
   }
 
-  paths <- tracer_network_paths(network)
+  network_paths <- tracer_network_paths(network)
+  paths <- vapply(network_paths, .tracer_network_path_to_zip, character(1))
   entry_count <- 2 * length(paths)
   if (entry_count > .tracer_network_zip_default_limits$max_entries) {
     stop(sprintf(
@@ -196,7 +208,9 @@ tracer_network_to_zip <- function(network, file) {
   total_size <- 0
   for (index in seq_along(paths)) {
     path <- paths[[index]]
-    json <- charToRaw(enc2utf8(tracer_table_to_json(get_tracer_table(network, path))))
+    json <- charToRaw(enc2utf8(tracer_table_to_json(
+      get_tracer_table(network, network_paths[[index]])
+    )))
     table_size <- length(json)
     if (table_size > .tracer_network_zip_default_limits$max_table_size) {
       table_label <- if (identical(path, "")) {
@@ -373,7 +387,7 @@ tracer_network_from_zip <- function(
   paths <- vapply(seq_len(nrow(entries)), function(index) {
     .tracer_zip_path(entries$filename[index], is_directory[index])
   }, character(1))
-  path_keys <- tolower(paths)
+  path_keys <- .tracer_id_key(paths)
   if (anyDuplicated(path_keys)) {
     stop("ZIP contains duplicate or case-colliding entry paths.", call. = FALSE)
   }
@@ -399,7 +413,7 @@ tracer_network_from_zip <- function(
   wrapper <- ""
   if (!"data.json" %in% file_paths) {
     first_components <- vapply(strsplit(file_paths, "/", fixed = TRUE), `[[`, character(1), 1L)
-    if (length(unique(tolower(first_components))) != 1L ||
+    if (length(unique(.tracer_id_key(first_components))) != 1L ||
         any(!startsWith(file_paths, paste0(first_components[[1L]], "/")))) {
       stop("ZIP must contain a root data.json file.", call. = FALSE)
     }
@@ -444,7 +458,7 @@ tracer_network_from_zip <- function(
   if (any(!vapply(table_paths, .tracer_network_zip_capsule_path_valid, logical(1)))) {
     stop("ZIP contains an invalid capsule path.", call. = FALSE)
   }
-  if (anyDuplicated(tolower(table_paths))) {
+  if (anyDuplicated(.tracer_id_key(table_paths))) {
     stop("ZIP contains duplicate capsule table paths.", call. = FALSE)
   }
 
@@ -468,11 +482,68 @@ tracer_network_from_zip <- function(
     stop("ZIP must contain a root data.json file.", call. = FALSE)
   }
   root_table <- tables[[root_index]]
-  tables <- tables[-root_index]
-  network <- new_tracer_network(root_table, tables)
+  root_columns <- names(root_table$data)
+  if (length(tables) > 1L) {
+    for (index in setdiff(seq_along(tables), root_index)) {
+      if (!setequal(names(tables[[index]]$data), root_columns)) {
+        stop(
+          paste0(
+            "All ZIP tables must use the same columns. Table '",
+            table_paths[[index]], "' has different column names."
+          ),
+          call. = FALSE
+        )
+      }
+      tables[[index]] <- new_tracer_table(
+        tables[[index]]$data[, root_columns, drop = FALSE]
+      )
+    }
+  }
+  canonical_paths <- vapply(table_paths, .tracer_network_path_from_zip, character(1))
+  ordered_paths <- character()
+  append_level <- function(path) {
+    index <- match(path, table_paths)
+    if (is.na(index) || path %in% ordered_paths) return(invisible(NULL))
+    ordered_paths <<- c(ordered_paths, path)
+    table <- tables[[index]]$data
+    children <- table$ID[!is.na(table$Type) & table$Type == "capsule"]
+    for (child in children) {
+      child_path <- paste(
+        c(if (nzchar(path)) path, .tracer_network_local_id(child)),
+        collapse = "/"
+      )
+      append_level(child_path)
+    }
+    invisible(NULL)
+  }
+  append_level("")
+  if (length(ordered_paths) != length(table_paths)) {
+    ordered_paths <- c(ordered_paths, setdiff(table_paths, ordered_paths))
+  }
+  table_order <- match(ordered_paths, table_paths)
+  tables <- tables[table_order]
+  table_paths <- table_paths[table_order]
+  canonical_paths <- canonical_paths[table_order]
+  for (index in seq_along(tables)) {
+    owners <- vapply(tables[[index]]$data$ID, .tracer_network_owner, character(1))
+    if (anyNA(owners) ||
+        any(.tracer_id_key(owners) != .tracer_id_key(canonical_paths[[index]]))) {
+      stop(sprintf(
+        "ZIP table '%s' contains IDs owned by a different hierarchy level.",
+        canonical_paths[[index]]
+      ), call. = FALSE)
+    }
+  }
+  data <- do.call(rbind, lapply(tables, function(table) table$data))
+  network <- new_tracer_network(data)
   validation <- validate_tracer_network(network)
   if (nrow(validation$errors) > 0L) {
     stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
+  }
+  expected_paths <- tracer_network_paths(network)
+  if (!setequal(.tracer_id_key(canonical_paths), .tracer_id_key(expected_paths)) ||
+      length(canonical_paths) != length(expected_paths)) {
+    stop("ZIP table directories do not match the capsule hierarchy in the canonical IDs.", call. = FALSE)
   }
   network
 }
@@ -483,35 +554,47 @@ tracer_network_from_zip <- function(
 #' @param parent_path Parent capsule path, or `""` for the root.
 #' @param capsule_id ID for the imported network's new capsule.
 #' @param imported_network Valid network to attach.
-#' @param parent_table Optional current parent-table value to preserve other
-#'   unsaved edits.
 #' @return An updated `tracer_network`.
 #' @export
 import_tracer_network_as_capsule <- function(
   network,
   parent_path,
   capsule_id,
-  imported_network,
-  parent_table = NULL
+  imported_network
 ) {
   validation <- validate_tracer_network(imported_network)
   if (nrow(validation$errors) > 0L) {
     stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
   }
 
-  imported_paths <- tracer_network_paths(imported_network)
-  updated <- add_tracer_capsule(
-    network,
-    parent_path,
-    capsule_id,
-    parent_table = parent_table,
-    child_table = new_tracer_table()
-  )
-  child_path <- .tracer_network_path_join(parent_path, capsule_id)
-  updated$tables[[child_path]] <- get_tracer_table(imported_network, "")
-  for (path in setdiff(imported_paths, "")) {
-    target_path <- paste(child_path, path, sep = "/")
-    updated$tables[[target_path]] <- get_tracer_table(imported_network, path)
+  parent_path <- .tracer_network_resolve_path(network, parent_path)
+  destination_columns <- names(.tracer_network_data(network))
+  imported_data <- .tracer_network_data(imported_network)
+  if (!setequal(names(imported_data), destination_columns)) {
+    stop("Imported network optional column names must match the destination network.", call. = FALSE)
   }
-  new_tracer_network(updated$root, updated$tables)
+  imported_data <- imported_data[, destination_columns, drop = FALSE]
+  updated <- add_tracer_capsule(network, parent_path, capsule_id)
+  child_path <- .tracer_network_join(parent_path, .tracer_nfc(capsule_id))
+  edge_rows <- which(!is.na(imported_data$Type) & imported_data$Type == "edge")
+  source_ids <- unique(c(
+    imported_data$ID,
+    imported_data$From[edge_rows],
+    imported_data$To[edge_rows]
+  ))
+  source_ids <- source_ids[!.tracer_table_is_missing(source_ids)]
+  id_map <- stats::setNames(
+    paste0(child_path, substring(source_ids, nchar(.tracer_network_root) + 1L)),
+    source_ids
+  )
+  rebased <- .tracer_network_rewrite_map(imported_data, id_map)
+  candidate <- .tracer_network_validate_mapping(
+    updated,
+    .tracer_network_from_data(rbind(.tracer_network_data(updated), rebased))
+  )
+  # Pre-existing destination problems stay allowed; only newly introduced errors block the import.
+  previous <- validate_tracer_network(network)$errors$message
+  introduced <- setdiff(validate_tracer_network(candidate)$errors$message, previous)
+  if (length(introduced) > 0L) stop(paste(introduced, collapse = "\n"), call. = FALSE)
+  candidate
 }

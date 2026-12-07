@@ -76,12 +76,25 @@
   is.na(x) | trimws(x) == ""
 }
 
-.tracer_table_id_error <- function(id) {
+.tracer_local_id_error <- function(id) {
+  if (!is.character(id) || length(id) != 1L || is.na(id) ||
+      !nzchar(id) || trimws(id) != id) {
+    return("Local IDs must be non-empty and cannot start or end with whitespace.")
+  }
   if (grepl(".", id, fixed = TRUE)) {
-    return("IDs must not contain '.'; it is reserved for hierarchical references.")
+    return("Local IDs cannot contain '.'; it separates hierarchy levels.")
   }
   if (grepl("__", id, fixed = TRUE)) {
-    return("IDs must not contain the reserved sequence '__'.")
+    return("IDs cannot contain the reserved sequence '__'.")
+  }
+  if (startsWith(id, "_") || endsWith(id, "_")) {
+    return("Local IDs cannot start or end with '_'.")
+  }
+  if (grepl("[[:cntrl:]]", id)) {
+    return("Local IDs cannot contain control characters.")
+  }
+  if (identical(.tracer_id_key(id), .tracer_id_key("Root"))) {
+    return("'Root' is reserved for the fixed network root.")
   }
   NULL
 }
@@ -90,13 +103,14 @@
   if (grepl("[/:*?\"<>|]", id) || grepl("\\\\", id)) {
     return("Capsule IDs cannot contain filesystem path separators or reserved filename characters.")
   }
-  if (grepl("[[:cntrl:]]", id) || grepl("[[:space:]]$", id)) {
-    return("Capsule IDs cannot contain control characters or end in whitespace.")
+  if (grepl("[. ]$", id)) {
+    return("Capsule IDs cannot end in a dot or space.")
   }
   if (nchar(enc2utf8(id), type = "bytes") > 255L) {
     return("Capsule IDs cannot exceed 255 UTF-8 bytes.")
   }
-  if (grepl("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", id, ignore.case = TRUE)) {
+  device_name <- sub("\\..*$", "", id)
+  if (grepl("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", device_name, ignore.case = TRUE)) {
     return("Capsule IDs cannot use reserved Windows device names.")
   }
   NULL
@@ -129,11 +143,14 @@
     )
   }
 
-  duplicate_ids <- unique(ids[!id_missing & populated & (duplicated(ids) | duplicated(ids, fromLast = TRUE))])
-  for (id in duplicate_ids) {
-    rows <- which(!id_missing & ids == id)
+  keys <- rep(NA_character_, length(ids))
+  keys[!id_missing] <- .tracer_id_key(ids[!id_missing])
+  duplicate_keys <- unique(keys[!id_missing & populated & (duplicated(keys) | duplicated(keys, fromLast = TRUE))])
+  for (key in duplicate_keys) {
+    rows <- which(!id_missing & keys == key)
     message <- paste0(
-      "Duplicate ID '", id, "' in rows ", paste(rows, collapse = ", "), "."
+      "IDs must be unique without regard to case; conflicting IDs occur in rows ",
+      paste(rows, collapse = ", "), "."
     )
     for (row in rows) {
       errors <- .tracer_table_append_issue(errors, row, "ID", message)
@@ -142,7 +159,7 @@
 
   types <- data[["Type"]]
   for (row in which(populated & !id_missing)) {
-    message <- .tracer_table_id_error(ids[row])
+    message <- .tracer_absolute_id_error(ids[row])
     if (!is.null(message)) {
       errors <- .tracer_table_append_issue(errors, row, "ID", message)
     }
@@ -171,27 +188,8 @@
 
   edge_rows <- which(!is.na(types) & types == "edge")
   capsule_rows <- which(!is.na(types) & types == "capsule" & !id_missing)
-  capsule_ids <- ids[capsule_rows]
-  folded_capsule_ids <- tolower(capsule_ids)
-  case_collisions <- unique(folded_capsule_ids[
-    duplicated(folded_capsule_ids) | duplicated(folded_capsule_ids, fromLast = TRUE)
-  ])
-  for (folded_id in case_collisions) {
-    rows <- capsule_rows[folded_capsule_ids == folded_id]
-    if (length(unique(capsule_ids[folded_capsule_ids == folded_id])) > 1L) {
-      message <- paste0(
-        "Capsule IDs must be unique without regard to case; conflicting IDs occur in rows ",
-        paste(rows, collapse = ", "),
-        "."
-      )
-      for (row in rows) {
-        errors <- .tracer_table_append_issue(errors, row, "ID", message)
-      }
-    }
-  }
-
   for (row in capsule_rows) {
-    message <- .tracer_capsule_id_error(ids[row])
+    message <- .tracer_capsule_id_error(.tracer_network_local_id(ids[row]))
     if (!is.null(message)) {
       errors <- .tracer_table_append_issue(errors, row, "ID", message)
     }
@@ -212,20 +210,21 @@
         next
       }
 
-      if (grepl(".", reference, fixed = TRUE)) {
+      reference_error <- .tracer_absolute_id_error(reference)
+      if (!is.null(reference_error)) {
         errors <- .tracer_table_append_issue(
           errors,
           row,
           field,
           paste0(
-            "Edge ", edge_name, " uses unsupported hierarchical reference '",
-            reference, "' in field '", field, "'; references must be local IDs."
+            "Edge ", edge_name, " has invalid absolute reference '",
+            reference, "' in field '", field, "'."
           )
         )
         next
       }
 
-      reference_rows <- which(!id_missing & ids == reference)
+      reference_rows <- which(!id_missing & keys == .tracer_id_key(reference))
       reference_types <- types[reference_rows]
       edge_references <- reference_rows[!is.na(reference_types) & reference_types == "edge"]
       element_references <- reference_rows[!is.na(reference_types) & reference_types %in% c("node", "capsule")]
@@ -257,58 +256,6 @@
   list(errors = errors, warnings = warnings)
 }
 
-.tracer_table_rename_id <- function(table, row, new_id) {
-  issues <- .tracer_table_structure_issues(table)
-  if (nrow(issues) > 0L) {
-    stop(paste(issues$message, collapse = " "), call. = FALSE)
-  }
-  data <- table$data
-  if (!is.numeric(row) || is.complex(row) || length(row) != 1L ||
-      is.na(row) || !is.finite(row) || row < 1L || row > nrow(data) ||
-      row != trunc(row)) {
-    stop("Select a valid table row to rename.", call. = FALSE)
-  }
-  if (!data$Type[row] %in% c("node", "edge")) {
-    stop("Only node and edge IDs can be renamed in the table editor.", call. = FALSE)
-  }
-  if (!is.character(new_id) || length(new_id) != 1L || is.na(new_id)) {
-    stop("The new ID must be one non-empty character value.", call. = FALSE)
-  }
-  old_id <- data$ID[row]
-  if (identical(old_id, new_id)) return(list(table = table, notice = NULL))
-  if (.tracer_table_is_missing(new_id)) {
-    stop("The new ID must be one non-empty character value.", call. = FALSE)
-  }
-  id_error <- .tracer_table_id_error(new_id)
-  if (!is.null(id_error)) stop(id_error, call. = FALSE)
-  if (new_id %in% data$ID[-row]) {
-    stop(paste0("ID '", new_id, "' already exists in this table."), call. = FALSE)
-  }
-
-  notice <- NULL
-  if (identical(data$Type[row], "node")) {
-    unambiguous <- !.tracer_table_is_missing(old_id) &&
-      is.null(.tracer_table_id_error(old_id)) &&
-      sum(data$ID == old_id, na.rm = TRUE) == 1L
-    if (unambiguous) {
-      edge_rows <- which(!is.na(data$Type) & data$Type == "edge")
-      for (field in c("From", "To")) {
-        references <- edge_rows[
-          !is.na(data[[field]][edge_rows]) & data[[field]][edge_rows] == old_id
-        ]
-        data[[field]][references] <- new_id
-      }
-    } else {
-      notice <- paste0(
-        "Node ID repaired. Edge references were not changed because the previous ",
-        "ID was missing, invalid, or duplicated; review the connections."
-      )
-    }
-  }
-  data$ID[row] <- new_id
-  list(table = new_tracer_table(data), notice = notice)
-}
-
 #' The TraceR table class
 #'
 #' A `tracer_table` represents one network level and has the structure
@@ -317,11 +264,13 @@
 #' `Unique identifier`, plus five optional columns. Optional field names are
 #' stored only as the names of those columns in `data`.
 #'
+#' IDs and edge references are absolute and begin with `Root.`. A table is a
+#' level-specific projection; network-wide uniqueness and cross-level
+#' references are validated by `tracer_network`.
+#'
 #' `NA_character_`, empty strings, and whitespace-only strings are considered
 #' missing during validation. An entirely blank row is ignored so it can be
-#' used as an editing row; populated rows are checked for IDs and types. Edge
-#' references are checked within this table only. Hierarchical capsule paths
-#' are not currently resolved.
+#' used as an editing row; populated rows are checked for IDs and types.
 #'
 #' @name tracer_table
 #' @docType class

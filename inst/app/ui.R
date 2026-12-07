@@ -22,7 +22,7 @@ tagList(
           mod_sidebar_ui("sidebar")
         ),
         mainPanel(
-          uiOutput("operation_feedback"),
+          mod_capsules_ui("capsules"),
           tabsetPanel(
             id = "network_tabs",
             tabPanel(

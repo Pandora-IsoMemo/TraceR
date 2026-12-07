@@ -2,13 +2,12 @@
 #'
 #' Displays network-table actions, capsule navigation, persistence controls,
 #' and session controls.
-#' Session downloads store the shared `tracer_table` as data and capture the
-#' root Shiny inputs. Session imports are returned to the application server,
-#' which validates and installs the table before restoring those inputs. The
-#' Save checkpoint is session-local; Reset restores the last checkpoint after
-#' confirmation. Whole-network ZIP import/export is separate from DataTools
-#' session import/export. Network-table JSON import/export lives in the table
-#' module.
+#' Session downloads store the canonical `tracer_network` and selected absolute
+#' path, and capture the root Shiny inputs. Session imports are returned to the
+#' application server, which validates and installs the network before
+#' restoring those inputs. Save and Reset apply to the complete network.
+#' Whole-network ZIP import/export is separate from DataTools session
+#' import/export. Selected-level JSON import/export lives in the table module.
 #'
 #' @param id Module ID
 #' @return Shared application controls
@@ -76,7 +75,7 @@ mod_sidebar_ui <- function(id) {
 #'
 #' @param id Module ID
 #' @param root_inputs Root Shiny input object for session persistence
-#' @param unsaved_changes Reactive logical indicating whether the table is dirty
+#' @param unsaved_changes Reactive logical indicating whether the network is dirty
 #' @param current_network Required reactive value containing the `tracer_network`
 #' @param selected_path Reactive value containing the selected capsule path
 #' @return A list of sidebar actions for capsule management, network ZIP
@@ -91,7 +90,7 @@ mod_sidebar_server <- function(
 ) {
   moduleServer(id, function(input, output, session) {
     if (is.null(unsaved_changes)) unsaved_changes <- reactive(FALSE)
-    if (is.null(selected_path)) selected_path <- reactive("")
+    if (is.null(selected_path)) selected_path <- reactive("Root")
     tree_selection <- reactiveVal(NULL)
     tree_selection_request <- reactiveVal(0L)
     tree_refresh <- reactiveVal(0L)
@@ -139,14 +138,10 @@ mod_sidebar_server <- function(
         tree_structure[[structure_index]]
       }
       children <- lapply(capsule_ids, function(capsule_id) {
-        child_path <- if (identical(path, "")) {
-          capsule_id
-        } else {
-          paste(path, capsule_id, sep = "/")
-        }
+        child_path <- .tracer_network_join(path, capsule_id)
         selected <- identical(child_path, selected_path)
         opened <- selected ||
-          startsWith(selected_path, paste0(child_path, "/"))
+          startsWith(selected_path, paste0(child_path, "."))
         descendants <- build_capsule_tree(child_path, tree_structure, selected_path)
         structure(
           descendants,
@@ -164,16 +159,16 @@ mod_sidebar_server <- function(
       tree_refresh()
       path <- selected_path()
       root <- structure(
-        build_capsule_tree("", tree_structure, path),
+        build_capsule_tree("Root", tree_structure, path),
         sticon = "home",
-        stselected = identical(path, ""),
+        stselected = identical(path, "Root"),
         stopened = TRUE
       )
       list(Root = root)
     })
 
     observe({
-      at_root <- identical(selected_path(), "")
+      at_root <- identical(selected_path(), "Root")
       for (control in c(
         "rename_capsule_id",
         "rename_capsule",
@@ -186,8 +181,8 @@ mod_sidebar_server <- function(
 
     output$selected_path <- renderText({
       path <- selected_path()
-      parts <- if (identical(path, "")) character() else strsplit(path, "/", fixed = TRUE)[[1]]
-      paste(c("Root", parts), collapse = " / ")
+      parts <- strsplit(path, ".", fixed = TRUE)[[1]]
+      paste(parts, collapse = " / ")
     })
 
     selected_slice_to_parts <- function(x) {
@@ -209,9 +204,9 @@ mod_sidebar_server <- function(
 
       parts <- selected_slice_to_parts(selected_slices[[1L]])
       if (length(parts) == 0L || parts[[1L]] != "Root") return()
-      path <- paste(parts[-1L], collapse = "/")
+      path <- paste(parts, collapse = ".")
       if (!.tracer_network_valid_path(path) ||
-          (nzchar(path) && !path %in% names(current_network()$tables))) {
+          !path %in% tracer_network_paths(current_network())) {
         return()
       }
       if (identical(path, selected_path())) return()

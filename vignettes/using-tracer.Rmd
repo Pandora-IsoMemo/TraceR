@@ -14,20 +14,19 @@ library(TraceR)
 
 ## What TraceR currently does
 
-TraceR stores a directed network as a hierarchy of editable tables. Each
-capsule contains a child table, which may contain further capsules. The app
-shows one selected level at a time: **Network Table** edits that table and
-**Network Graph** visualizes the same level. Switching tabs does not reset the
-network.
+TraceR stores a directed network in one canonical table. Every row has an
+absolute hierarchical ID such as `Root.N1` or `Root.C1.N1`; capsule IDs define
+the levels shown in the tree. The app shows one selected level at a time:
+**Network Table** edits a `Path` and `Local ID` projection, and **Network Graph**
+visualizes the same level. Switching tabs does not reset the network.
 
 The shared sidebar contains the capsule tree, network actions, and separate
 **Session** controls. A session is one running Shiny connection, not permanent
 storage.
 
 **Save is not a file download.** It creates a checkpoint only in the current
-session. Save and Reset apply to the selected level and structural changes made
-there. Download a Network ZIP to retain the complete hierarchy after closing or
-restarting the app.
+session. Save and Reset apply to the complete working network. Download a
+Network ZIP to retain the complete hierarchy after closing or restarting the app.
 
 ## Start with the example
 
@@ -40,7 +39,7 @@ restarting the app.
 
 The example has five ordinary nodes, one capsule named Analyze data, and five
 directed edges. It has no edge returning from Publish results to Research
-question. The Analyze data capsule (`C1` in the sidebar tree) contains three
+question. The Analyze data capsule (`Root.C1` in the sidebar tree) contains three
 steps: Summarize data, Fit model, and Evaluate model, connected by two edges.
 Select `C1` in the tree to view its table or graph. If prompted, choose
 **Save and navigate** to retain the loaded example.
@@ -56,7 +55,7 @@ To access the complete sample hierarchy from R, use:
 
 ```{r example-network, eval=FALSE}
 example_network <- createExampleTracerNetwork()
-get_tracer_table(example_network, "C1")
+get_tracer_table(example_network, "Root.C1")
 ```
 
 Use `createExampleTracerTable()` to obtain only the root table.
@@ -68,33 +67,37 @@ unsaved changes, confirm replacement or cancel to keep them.
 
 Click **Load Empty**, then **Add row**. Load Empty creates a zero-row table, not
 a prefilled editing row. It also asks for confirmation before replacing unsaved
-work. Fill the new row with an ID, Label, and Type. Add further rows for other
-nodes and edges.
+work. Enter a Local ID first to create a canonical record, then fill its Label
+and Type. Add further rows for other nodes and edges.
 
 Each level has an eleven-column table:
 
 | Column | Meaning |
 |--------|---------|
-| ID | A unique identifier within this table, including edges. |
+| Path | Read-only absolute hierarchy path, such as `Root.` or `Root.C1.`. |
+| Local ID | The editable ID component; the displayed absolute ID combines Path and Local ID. |
 | Label | Optional text displayed on a node, capsule, or edge. |
 | Type | Exactly `node`, `capsule`, or `edge`, entered as text. |
-| From | For an edge, the ID of its source node or capsule. |
-| To | For an edge, the ID of its target node or capsule. |
+| From | For an edge, the absolute ID of its source node or capsule. |
+| To | For an edge, the absolute ID of its target node or capsule. |
 | Unique identifier | Optional external identifier value; the column itself is mandatory. |
 | Five optional columns | Additional text metadata with user-chosen column names. |
 
-The six mandatory column names cannot be renamed through the editor. All cell
-values are editable. ID values are not generated automatically, and node,
-capsule, and edge IDs must be unique within the table. Edges run from From to To.
-There is no requirement to use the example's N/E/C naming convention.
+The six mandatory data column names cannot be renamed through the editor. All
+cell values are editable. Local IDs are not generated automatically, and
+absolute IDs must be unique across the network without regard to case. The root
+component `Root` is reserved; a local component cannot contain `.`, begin or end
+with `_`, or contain `__`. Capsule IDs additionally follow filesystem-safe
+directory-name rules. Edges run from From to To and use absolute IDs. There is
+no requirement to use the example's N/E/C naming convention.
 
 For a minimal connected network, create these three rows:
 
-| ID | Label | Type | From | To |
+| Local ID | Label | Type | From | To |
 |----|-------|------|------|----|
 | A | First step | node | | |
 | B | Second step | node | | |
-| AB | leads to | edge | A | B |
+| AB | leads to | edge | Root.A | Root.B |
 
 Leave unused fields empty. Do not invent an external identifier just to fill
 the Unique identifier column.
@@ -114,45 +117,43 @@ The table has no pagination. Its fixed-height viewport shows roughly ten
 single-line rows, with vertical and horizontal scrolling for larger tables.
 Text does not wrap in data cells. Blank rows retain a usable editing height.
 
-Editing a node's ID renames that node and updates every matching edge From/To
-value in the same table, including self-loops. Editing an edge's ID changes
-only that ID, not its endpoints. Both operations preserve labels, metadata,
-row order, and other tables. IDs and reference matching remain case-sensitive;
-case-only renames such as `N1` to `n1` are supported. Capsule IDs must instead
-be renamed using the sidebar controls.
+Editing a Local ID renames the corresponding absolute ID. Renaming a node also
+updates every matching edge `From`/`To` value, including self-loops. Renaming an
+edge changes only its ID, not its endpoints. IDs compare without regard to case,
+so a case-only collision is not allowed. Capsule IDs must be renamed using the
+sidebar controls; all descendant absolute IDs change with the capsule.
 
 Node and edge ID edits cannot introduce a missing ID, duplicate another row's
-ID, or use the reserved `.` or `__` sequences. If the previous node ID was
-missing, invalid, or duplicated, its ID can be repaired but edge references
-are left unchanged with a warning to review the connections. Renames modify
-working data only: **Save** checkpoints them and **Reset** restores the saved
-IDs and connections.
+ID, or use reserved ID components. If a duplicate row is selected, it can be
+renamed by its row; references are left unchanged with a warning because their
+intended target is ambiguous. Renames modify working data only: **Save**
+checkpoints them and **Reset** restores the saved IDs and connections.
 
-Deleting a node does **not** delete edges that refer to it. The app reports
-those unresolved references; edit or delete the edges yourself. Deleting a
-capsule uses the sidebar control and removes its child-table subtree, but does
-not rewrite parent-level edges that refer to the deleted capsule.
+Deleting a node requires confirmation and removes edges that refer to its ID.
+Deleting a capsule uses the sidebar control and removes its subtree plus all
+edges affected by that deletion.
 
 ## Navigate and manage capsules
 
 The **Network Tree** displays the hierarchy. Select **Root** or a capsule to
 open that level in both the Table and Graph tabs. If there are unsaved changes,
-navigation asks you to save, discard, or cancel. **Add into current** creates a
+navigation asks you to save, discard, keep your edits and navigate anyway
+(useful for repairing an imported session), or cancel. **Add into current** creates a
 child capsule at the selected level; **Rename current** changes a capsule ID
-and its descendant paths; **Delete current capsule** removes that capsule and
-all of its child tables. Deleting a capsule can leave unresolved parent-level
-edge references, which are reported by table validation.
+and all descendant absolute IDs; **Delete current capsule** removes that
+capsule, its descendants, and affected edges.
 
 ### Collapse a capsule
 
 Select a non-root capsule in the tree and choose **Collapse current capsule**.
-After confirmation, TraceR promotes the capsule's immediate table to its
+After confirmation, TraceR promotes the capsule's immediate contents to its
 parent, removes the selected capsule, and navigates to the parent. It does not
-recursively collapse nested capsules. For example, promoting `N1` from `C1`
-creates `C1_N1`; an internal edge from `N1` to `N2` becomes an edge from
-`C1_N1` to `C1_N2`. The external **Unique identifier** values are not changed.
-Promoted nested capsules keep their contents, while their paths move up one
-level. Metadata on the removed capsule row is not transferred.
+recursively collapse nested capsules. For example, promoting `Root.C1.N1`
+creates `Root.C1_N1`; an internal edge from `Root.C1.N1` to `Root.C1.N2`
+becomes an edge from `Root.C1_N1` to `Root.C1_N2`. The external **Unique
+identifier** values are not changed. Promoted nested capsules keep their
+contents, while their absolute paths move up one level. Metadata on the
+removed capsule row is not transferred.
 
 Every edge in the parent table that directly references the collapsed capsule
 is removed, including incoming and outgoing edges, self-loops, and edges to or
@@ -162,9 +163,8 @@ are preserved with references updated to the promoted IDs, so disconnected and
 cyclic internal networks are promoted without topology restrictions.
 
 The collapse operation is validated before it is applied. Unresolved internal
-references, invalid or colliding resulting IDs/paths, and incompatible
-optional column names block the operation. Optional column names in the parent
-and capsule tables must match (order may differ). On success, a shared,
+references and invalid or colliding resulting IDs/paths block the operation.
+Optional columns are shared by the network-wide schema. On success, a shared,
 dismissible report remains visible on both tabs. It summarizes the promotion
 and lists the IDs and connections of every removed edge; the report has a
 320px maximum height and a vertical scrollbar for longer content. Collapse
@@ -173,10 +173,11 @@ structure.
 
 ## Understand validation and graph availability
 
-Incomplete edits are expected. A completely blank row is permitted; once it
-contains data, it needs an ID and valid Type. Duplicate IDs, unsupported types,
-missing edge endpoints, and edges referring to other edges are errors.
-An endpoint that names an unknown node or capsule is a warning.
+Incomplete edits are expected. A completely blank row is permitted; a record
+must have an absolute ID before it becomes canonical. Duplicate IDs across the
+network, unsupported types, missing edge endpoints, edges referring to other
+edges, and references to existing elements at another level are errors. An
+endpoint that names no existing element is a warning.
 
 | Operation | Validation errors | Unresolved-reference warnings |
 |-----------|-------------------|-------------------------------|
@@ -200,19 +201,17 @@ settings are not currently supported.
 
 ## Save, Reset, and unsaved changes
 
-The sidebar displays **Saved** or **Unsaved changes** by comparing the working
-network and selected table with the session-local checkpoint. Cell edits, row
+The sidebar displays **Saved** or **Unsaved changes** by comparing the complete
+working network with the session-local checkpoint. Cell edits, row
 operations, optional-column renames, capsule operations, and loading/importing
 data can change that status. Reverting to saved values clears it. Sorting,
 filtering, and tab switching do not mark data as changed.
 
-**Save** validates the selected table and checkpoints it together with
-structural changes made at that level. It neither writes a permanent server
-file nor downloads a file. **Reset** asks before discarding changes and restores
-the saved table and capsule structure at the selected path. It restores deleted
-saved subtrees, removes newly added unsaved subtrees, and preserves working data
-in renamed descendant capsules where their paths can be mapped. Reset does not
-mean Load Empty. Initially, the checkpoint is an empty network.
+**Save** validates and checkpoints the complete network. It neither writes a
+permanent server file nor downloads a file. **Reset** asks before discarding
+changes and restores the entire saved network, including deleted or renamed
+capsules. Reset does not mean Load Empty. Initially, the checkpoint is an empty
+network.
 
 For example: load the example, Save, change N2's label, delete E3, rename an
 optional column, then Reset and confirm at the same level. The saved table and
@@ -241,19 +240,22 @@ Use the **Table JSON** controls below the table in the Network Table tab. It is 
 **Download Signed JSON** when a private key is available.
 
 The unsigned download is `data.json`. It exports the **currently selected
-working table**, including unsaved edits, without changing the checkpoint. It
-does not export descendant tables, app inputs, or graph rendering settings.
+working level**, including unsaved edits, without changing the checkpoint. IDs
+and references stay absolute. It does not export descendant levels, app inputs,
+or graph rendering settings. The **Copy** button uses the same canonical ID and
+data columns rather than copying `Path` and `Local ID` separately.
 Both signed and unsigned table downloads block validation errors and allow
 unresolved-reference warnings.
 
 Use **Import** to choose a supported JSON file through the DataTools dialog.
 After loading the file, click **Accept**. Signed files must verify successfully
-before they are accepted as tables. Invalid data or failed verification leaves
-the current network unchanged. If the working network is dirty, confirm
-replacement or cancel. The imported table becomes a new root table; capsule rows
-receive empty child tables. It does not overwrite the checkpoint: Save it to
-make it the new checkpoint, or Reset to return to the previous one. Use ZIP
-import instead to preserve a hierarchy.
+before they are accepted as tables. Invalid data, failed verification, or
+optional-column names that differ from the network schema leaves the current
+network unchanged. If the working network is dirty, confirm replacement or
+cancel. The imported table replaces the selected level and all of its
+descendants; its IDs are rebased to the selected absolute path. It does not
+overwrite the checkpoint: Save it to make it the new checkpoint, or Reset to
+return to the previous one. Use ZIP import instead to exchange a hierarchy.
 
 Legacy DiagrammeR graph JSON files are not network-table JSON and cannot be
 imported through this action. There is no automatic graph-to-table migration.
@@ -273,8 +275,8 @@ not on a user ID or local/server restriction.
 
 A successful verification checks integrity against the configured signing key.
 It does not identify the downloader or author, record a signing time, or establish
-that the network's contents are scientifically correct. The Author optional
-column is ordinary editable text, not authenticated identity.
+that the network's contents are scientifically correct. The `Optional 1` field
+in the example is ordinary editable text, not authenticated identity.
 
 Editing a signed payload invalidates its existing signature. Changing only the
 outer envelope's formatting may leave verification intact if the decoded payload
@@ -290,13 +292,10 @@ and File name. Session downloads are unsigned and do not contain the saved
 checkpoint.
 
 **Import Session** restores the full working hierarchy and matching application
-inputs. It restores the selected path when that path has a checkpoint mapping;
-otherwise it selects the nearest checkpointable ancestor, normally Root, and
-keeps the session's working edits. Dirty work requires replacement
+inputs. It restores the selected absolute path from the session. Dirty work requires replacement
 confirmation. The saved checkpoint is not imported or replaced, so the restored
-network may be unsaved relative to it. Older table-only sessions are restored as
-root networks with empty child tables for capsules; graph-only sessions are
-unsupported.
+network may be unsaved relative to it. Unsupported legacy network structures
+and graph-only sessions are rejected.
 
 Session files may contain temporary widget/input state as well as useful
 settings; they are not an authenticated audit history. Unlike table JSON
@@ -307,9 +306,9 @@ rendering unavailable until that content is corrected.
 ## Current limits
 
 TraceR supports nested capsule data, hierarchy navigation, capsule management,
-collapse, and whole-network ZIP exchange. References remain local to each
-table; hierarchical dot-notation references and cross-level edges are not
-implemented. Networks are directed but are not required to be acyclic. Linked
+collapse, and whole-network ZIP exchange. References use absolute IDs, but
+references to existing elements at another level are currently errors; unresolved
+references are warnings. Networks are directed but are not required to be acyclic. Linked
 network instances, templates defining allowed element types, permanent server
 storage, authenticated authorship, revision history, and configurable graph
 appearance are also not implemented. Save checkpoints disappear when the Shiny

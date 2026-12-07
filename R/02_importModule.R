@@ -1,3 +1,5 @@
+# This script contains only legacy and unused code (old graph import).
+
 #' Import JSON Module UI
 #'
 #' @param id Module ID

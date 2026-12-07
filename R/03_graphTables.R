@@ -14,6 +14,15 @@ as.graph_tables <- function(x, ...) {
   UseMethod("as.graph_tables")
 }
 
+.tracer_graph_label_formats <- c(
+  "LocalID: Label",
+  "Label",
+  "LocalID",
+  "Path.LocalID: Label",
+  "Path.LocalID"
+)
+.tracer_graph_default_label_format <- "LocalID: Label"
+
 #' Convert a `tracer_table` to DiagrammeR graph tables
 #'
 #' Node and capsule rows become graph nodes; edge rows become directed graph
@@ -23,22 +32,40 @@ as.graph_tables <- function(x, ...) {
 #' `tracer_unique_identifier`.
 #'
 #' Nodes use circles and a blue palette, while capsules use rounded boxes and a
-#' teal palette. Missing node labels are represented by empty strings. Missing
-#' edge labels are represented by a single space because DiagrammeR's current
-#' renderer errors on empty or `NA` edge labels; the space is visually blank.
+#' teal palette. `label_format` controls whether graph labels use local IDs,
+#' absolute IDs, and/or table labels. Missing labels fall back to the ID, using
+#' an absolute ID for the `Label` format.
 #'
 #' Conversion fails if validation reports errors or unresolved references.
-#' Completely blank editing rows are ignored. References are resolved only
-#' within the current table; hierarchical capsule paths are not supported.
+#' Completely blank editing rows are ignored. IDs and references remain
+#' absolute in the graph's `tracer_id` metadata.
 #'
 #' @param x A structurally valid `tracer_table`.
+#' @param label_format One of `LocalID: Label`, `Label`, `LocalID`,
+#'   `Path.LocalID: Label`, or `Path.LocalID`.
 #' @param ... Unused.
 #' @return A list with DiagrammeR-compatible `nodes` and `edges` data frames.
 #' @export
 #' @examples
 #' table <- new_tracer_table()
 #' graph_tables <- as.graph_tables(table)
-as.graph_tables.tracer_table <- function(x, ...) {
+as.graph_tables.tracer_table <- function(
+  x,
+  label_format = .tracer_graph_default_label_format,
+  ...
+) {
+  if (!is.character(label_format) || length(label_format) != 1L ||
+      is.na(label_format) || !label_format %in% .tracer_graph_label_formats) {
+    stop(
+      paste0(
+        "'label_format' must be one of: ",
+        paste(.tracer_graph_label_formats, collapse = ", "),
+        "."
+      ),
+      call. = FALSE
+    )
+  }
+
   validation <- validate_tracer_table(x)
   if (nrow(validation$errors) > 0L) {
     stop(
@@ -72,11 +99,24 @@ as.graph_tables.tracer_table <- function(x, ...) {
   edge_rows <- which(!blank_rows & data$Type == "edge")
   element_ids <- data$ID[element_rows]
   graph_ids <- seq_along(element_rows)
-  id_map <- stats::setNames(as.integer(graph_ids), element_ids)
+  id_map <- stats::setNames(as.integer(graph_ids), .tracer_id_key(element_ids))
 
   node_type <- data$Type[element_rows]
-  node_labels <- data$Label[element_rows]
-  node_labels[.tracer_table_is_missing(node_labels)] <- ""
+  format_labels <- function(ids, labels) {
+    if (length(ids) == 0L) return(character())
+    missing <- .tracer_table_is_missing(labels)
+    local_ids <- vapply(ids, .tracer_network_local_id, character(1))
+    switch(
+      label_format,
+      "LocalID: Label" = ifelse(missing, local_ids, paste(local_ids, labels, sep = ": ")),
+      "Label" = ifelse(missing, ids, labels),
+      "LocalID" = local_ids,
+      "Path.LocalID: Label" = ifelse(missing, ids, paste(ids, labels, sep = ": ")),
+      "Path.LocalID" = ids
+    )
+  }
+
+  node_labels <- format_labels(data$ID[element_rows], data$Label[element_rows])
   is_capsule <- node_type == "capsule"
   node_shapes <- rep("circle", length(element_rows))
   node_shapes[is_capsule] <- "box"
@@ -101,11 +141,12 @@ as.graph_tables.tracer_table <- function(x, ...) {
     tracer_unique_identifier = data[["Unique identifier"]][element_rows]
   )
 
-  edge_labels <- data$Label[edge_rows]
-  edge_labels[.tracer_table_is_missing(edge_labels)] <- " "
+  edge_labels <- format_labels(data$ID[edge_rows], data$Label[edge_rows])
+  from_keys <- .tracer_id_key(data$From[edge_rows])
+  to_keys <- .tracer_id_key(data$To[edge_rows])
   edges <- DiagrammeR::create_edge_df(
-    from = as.integer(unname(id_map[data$From[edge_rows]])),
-    to = as.integer(unname(id_map[data$To[edge_rows]])),
+    from = as.integer(unname(id_map[from_keys])),
+    to = as.integer(unname(id_map[to_keys])),
     rel = rep("edge", length(edge_rows)),
     label = edge_labels,
     tracer_id = data$ID[edge_rows],

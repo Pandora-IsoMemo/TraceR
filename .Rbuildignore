@@ -37,6 +37,8 @@
 ^bin$
 ^.*\.tar\.gz$
 ^.*\.Rcheck$
+^signed_data\.json$
+^unsigned_data\.json$
 
 # Non-package license/readme variants
 ^LICENSE\.md$

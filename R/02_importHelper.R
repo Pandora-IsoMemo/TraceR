@@ -1,3 +1,5 @@
+# This script contains only legacy and unused code (old graph import).
+
 #' Creates a graph from a (uploaded) list
 #'
 #' @param graph_list list, containing all elements required for the graph
@@ -59,26 +61,4 @@ updateGraph <- function(graph, uploadedGraph) {
     new_graph <- .create_graph_from_upload(graph_list = uploadedGraph())
     graph(new_graph)
   })
-}
-
-#' Update input with uploaded input
-#'
-#' @param input shiny input
-#' @param output shiny output
-#' @param session shiny session
-#' @param uploaded_inputs reactive, uploaded inputs
-#'
-#' @export
-updateInput <- function(input, output, session, uploaded_inputs) {
-  observe({
-    logDebug("updateInput: Send uploaded_inputs")
-
-    ## update inputs ----
-    input_ids <- names(uploaded_inputs())
-    input_ids <- input_ids[input_ids %in% names(input)]
-
-    for (input_id in input_ids) {
-      session$sendInputMessage(input_id, list(value = uploaded_inputs()[[input_id]]))
-    }
-  }) %>% bindEvent(uploaded_inputs())
 }

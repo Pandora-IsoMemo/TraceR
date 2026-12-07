@@ -2,7 +2,7 @@ make_zip_test_table <- function(id = NULL, type = NULL, label = NULL) {
   data <- new_tracer_table()$data
   if (!is.null(id)) {
     data[1, ] <- ""
-    data$ID[1] <- id
+    data$ID[1] <- if (startsWith(id, "Root.")) id else paste0("Root.", id)
     data$Label[1] <- if (is.null(label)) id else label
     data$Type[1] <- type
   }
@@ -11,40 +11,31 @@ make_zip_test_table <- function(id = NULL, type = NULL, label = NULL) {
 
 make_zip_test_network <- function() {
   network <- new_tracer_network()
-  network <- add_tracer_capsule(network, "", "Top")
-  network <- add_tracer_capsule(network, "Top", "Nested")
-  leaf <- make_zip_test_table("N1", "node", "Unicode café")
-  set_tracer_table(network, "Top/Nested", leaf)
+  network <- add_tracer_capsule(network, "Root", "Top")
+  network <- add_tracer_capsule(network, "Root.Top", "Nested")
+  leaf <- make_zip_test_table("Root.Top.Nested.N1", "node", "Unicode café")
+  set_tracer_table(network, "Root.Top.Nested", leaf)
 }
 
 make_zip_test_wide_network <- function(capsule_count) {
-  ids <- sprintf("C%03d", seq_len(capsule_count))
+  ids <- sprintf("Root.C%03d", seq_len(capsule_count))
   root_data <- new_tracer_table()$data
   root_data <- root_data[rep(NA_integer_, capsule_count), , drop = FALSE]
   root_data[] <- ""
   root_data$ID <- ids
   root_data$Type <- "capsule"
-  tables <- stats::setNames(
-    rep(list(new_tracer_table()), capsule_count),
-    ids
-  )
-  new_tracer_network(new_tracer_table(root_data), tables)
+  new_tracer_network(root_data)
 }
 
 make_zip_test_deep_network <- function(depth, ids = sprintf("C%03d", seq_len(depth))) {
-  root <- make_zip_test_table(ids[[1L]], "capsule")
-  tables <- lapply(seq_len(depth), function(index) {
-    if (index == depth) {
-      new_tracer_table()
-    } else {
-      make_zip_test_table(ids[[index + 1L]], "capsule")
-    }
-  })
-  paths <- vapply(seq_len(depth), function(index) {
-    paste(ids[seq_len(index)], collapse = "/")
+  absolute_ids <- vapply(seq_len(depth), function(index) {
+    paste(c("Root", ids[seq_len(index)]), collapse = ".")
   }, character(1))
-  names(tables) <- paths
-  new_tracer_network(root, tables)
+  data <- new_tracer_table()$data[rep(NA_integer_, depth), , drop = FALSE]
+  data[] <- ""
+  data$ID <- absolute_ids
+  data$Type <- "capsule"
+  new_tracer_network(data)
 }
 
 make_zip_entry_fixture <- function(filenames, types = rep("file", length(filenames))) {
@@ -107,12 +98,9 @@ test_that("whole-network ZIP export and import preserve nested tables", {
   expect_equal(file_entries$compressed_size, file_entries$uncompressed_size)
 
   imported <- tracer_network_from_zip(archive)
-  expect_identical(imported$root, network$root)
-  expect_setequal(names(imported$tables), names(network$tables))
-  for (path in names(network$tables)) {
-    expect_identical(get_tracer_table(imported, path), get_tracer_table(network, path))
-  }
-  expect_identical(validate_tracer_network(imported)$errors$path, character())
+  expect_true(tracer_network_data_identical(imported, network))
+  expect_setequal(tracer_network_paths(imported), tracer_network_paths(network))
+  expect_equal(nrow(validate_tracer_network(imported)$errors), 0L)
 })
 
 test_that("whole-network ZIP export rejects networks beyond app import limits", {
@@ -280,23 +268,47 @@ test_that("ZIP import rejects traversal and absolute paths before extraction", {
 })
 
 test_that("a network can be imported as a nested capsule", {
-  destination <- add_tracer_capsule(new_tracer_network(), "", "Existing")
+  destination <- add_tracer_capsule(new_tracer_network(), "Root", "Existing")
   imported <- make_zip_test_network()
 
   combined <- import_tracer_network_as_capsule(
     destination,
-    "Existing",
+    "Root.Existing",
     "Imported",
-    imported,
-    parent_table = get_tracer_table(destination, "Existing")
+    imported
   )
 
-  expect_true("Existing/Imported" %in% names(combined$tables))
-  expect_true("Existing/Imported/Top" %in% names(combined$tables))
-  expect_true("Existing/Imported/Top/Nested" %in% names(combined$tables))
+  expect_true(all(c(
+    "Root.Existing", "Root.Existing.Imported",
+    "Root.Existing.Imported.Top", "Root.Existing.Imported.Top.Nested"
+  ) %in% tracer_network_paths(combined)))
   expect_identical(
-    get_tracer_table(combined, "Existing/Imported/Top/Nested")$data$Label[1],
+    get_tracer_table(combined, "Root.Existing.Imported.Top.Nested")$data$Label[1],
     "Unicode café"
   )
-  expect_identical(validate_tracer_network(combined)$errors$path, character())
+  expect_equal(nrow(validate_tracer_network(combined)$errors), 0L)
+})
+
+test_that("capsule import rejects newly introduced content errors only", {
+  rows <- function(ids, types, from = "", to = "") {
+    data <- new_tracer_table()$data[rep(1L, length(ids)), , drop = FALSE]
+    data[] <- ""
+    data$ID <- ids
+    data$Type <- types
+    data$From <- from
+    data$To <- to
+    data
+  }
+  destination <- new_tracer_network(rows(
+    c("Root.A", "Root.E"), c("node", "edge"),
+    from = c("", "Root.A"), to = c("", "Root.Imported.N1")
+  ))
+  imported <- new_tracer_network(rows("Root.N1", "node"))
+
+  expect_error(
+    import_tracer_network_as_capsule(destination, "Root", "Imported", imported),
+    "Cross-level"
+  )
+  unrelated <- import_tracer_network_as_capsule(destination, "Root", "Other", imported)
+  expect_true("Root.Other.N1" %in% unrelated$data$ID)
 })
