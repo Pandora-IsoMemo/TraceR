@@ -478,7 +478,7 @@ shinyServer(function(input, output, session) {
       working_network(result$network)
       select_path(parent)
     }
-    operation_feedback(list(result = result, path_label = path, saved = FALSE))
+    operation_feedback(list(result = result, path_label = path, parent_path = parent, saved = FALSE))
   }, ignoreInit = TRUE)
 
   observeEvent(input$cancel_capsule_collapse, {
