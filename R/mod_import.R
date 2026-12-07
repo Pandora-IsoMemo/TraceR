@@ -30,7 +30,10 @@ mod_import_server <- function(
 
     apply_replacement <- function(replacement) {
       install(replacement$network, .tracer_replacement_path(replacement))
-      if (!is.null(replacement$inputs)) inputs_to_restore(replacement$inputs)
+      if (!is.null(replacement$inputs)) {
+        inputs_to_restore(NULL)
+        inputs_to_restore(replacement$inputs)
+      }
       summary <- .tracer_replacement_summary(replacement)
       if (!is.null(summary)) .tracer_show_messages("Import complete", summary$messages, summary$type)
       pending_replacement(NULL)
