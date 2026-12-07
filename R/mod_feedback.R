@@ -11,7 +11,7 @@
   )
 }
 
-.tracer_operation_feedback_ui <- function(feedback) {
+.tracer_operation_feedback_ui <- function(feedback, dismiss_id = "dismiss_operation_feedback") {
   if (is.null(feedback)) return(NULL)
   result <- feedback$result
   title <- if (isTRUE(result$success)) {
@@ -62,7 +62,7 @@
     role = if (isTRUE(result$success)) "status" else "alert",
     tags$div(
       class = "clearfix",
-      actionButton("dismiss_operation_feedback", "Dismiss", class = "close"),
+      actionButton(dismiss_id, "Dismiss", class = "close"),
       tags$strong(title)
     ),
     if (isTRUE(result$success)) tags$p("Changes are unsaved until Save is selected."),
@@ -90,4 +90,23 @@
       type = "warning"
     )
   }
+}
+
+.tracer_show_messages <- function(title, messages, type) {
+  shinyalert::shinyalert(title = title, text = paste(messages, collapse = "\n"), type = type)
+}
+
+# Loads the signing keys of the standalone app when their files are available.
+.tracer_load_keys <- function() {
+  if (!is.na(Sys.getenv("RUNNING_IN_DOCKER", unset = NA))) {
+    path_private <- "/app/inst/app/private_key.pem"
+    path_public <- "/app/inst/app/public_key.pem"
+  } else {
+    path_private <- system.file("app/private_key.pem", package = "TraceR")
+    path_public <- system.file("app/public_key.pem", package = "TraceR")
+  }
+  list(
+    private = if (file.exists(path_private)) openssl::read_key(path_private) else NULL,
+    public = if (file.exists(path_public)) openssl::read_pubkey(path_public) else NULL
+  )
 }
