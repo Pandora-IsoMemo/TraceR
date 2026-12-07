@@ -241,3 +241,16 @@ tracer_table_from_signed_json <- function(json, public_key) {
 
   tracer_table_from_json(envelope$payload)
 }
+
+# Prefixes formula-like cells with an apostrophe so spreadsheets treat them as text.
+# Only the CSV export uses this; the canonical data and JSON keep original values.
+.tracer_table_csv_safe <- function(data) {
+  escape <- function(column) {
+    if (!is.character(column)) return(column)
+    formula <- !is.na(column) & grepl("^[=+@\t\r-]", column)
+    column[formula] <- paste0("'", column[formula])
+    column
+  }
+  data[] <- lapply(data, escape)
+  data
+}

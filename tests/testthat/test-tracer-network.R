@@ -85,6 +85,28 @@ test_that("renaming an element rewrites unique references and permits duplicate 
   expect_error(rename_tracer_element(network, "Root.N1", "N2"), "already exists")
 })
 
+test_that("renaming an edge leaves endpoints untouched and repairs duplicates incrementally", {
+  data <- canonical_test_rows(
+    c("Root.N1", "Root.E1", "Root.E2"), c("node", "edge", "edge"),
+    from = c("", "Root.N1", "Root.N1"), to = c("", "Root.N1", "Root.E1")
+  )
+  renamed <- rename_tracer_element(new_tracer_network(data), "Root.E1", "Other")
+  expect_identical(renamed$data$To[3], "Root.E1")
+
+  repeated <- canonical_test_rows(rep("Root.N1", 3), rep("node", 3))
+  repeated <- rbind(repeated, canonical_test_rows(rep("Root.N2", 2), rep("node", 2)))
+  repaired <- rename_tracer_element(new_tracer_network(repeated), "Root.N1", "A", row = 1)
+  expect_identical(repaired$data$ID, c("Root.A", "Root.N1", "Root.N1", "Root.N2", "Root.N2"))
+})
+
+test_that("CSV export escapes formula-like cells without touching the source", {
+  data <- canonical_test_rows(c("Root.N1", "Root.N2"), c("node", "node"))
+  data$Label <- c("=HYPERLINK(\"x\")", "plain")
+  safe <- .tracer_table_csv_safe(data)
+  expect_identical(safe$Label, c("'=HYPERLINK(\"x\")", "plain"))
+  expect_identical(data$Label[1], "=HYPERLINK(\"x\")")
+})
+
 test_that("deletion plans include affected edges and remove exact canonical rows", {
   network <- canonical_test_network()
   plan <- tracer_network_delete_plan(network, "Root.N1")
@@ -116,6 +138,17 @@ test_that("selected-level replacement rebases IDs and rejects schema mismatches"
     ),
     "Optional column names must match"
   )
+})
+
+test_that("level replacement rebases unresolved same-level endpoints", {
+  network <- canonical_test_network()
+  imported <- new_tracer_table(canonical_test_rows(
+    c("Root.A", "Root.E"), c("node", "edge"),
+    from = c("", "Root.A"), to = c("", "Root.Missing")
+  ))
+  replacement <- replace_tracer_network_level(network, "Root.C1", imported)
+  rebased <- replacement$network$data
+  expect_identical(rebased$To[rebased$ID == "Root.C1.E"], "Root.C1.Missing")
 })
 
 test_that("importing into an empty capsule preserves all other rows", {

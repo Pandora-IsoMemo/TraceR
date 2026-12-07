@@ -364,12 +364,16 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
   data
 }
 
-.tracer_network_validate_mapping <- function(network, candidate) {
+# `allow_existing_duplicates` lets a targeted row repair pass while the network
+# still contains duplicates that predate the change; the caller must reject new ones.
+.tracer_network_validate_mapping <- function(network, candidate, allow_existing_duplicates = FALSE) {
   structure <- .tracer_network_structure_issues(candidate)
   if (nrow(structure) > 0L) stop(paste(structure$message, collapse = " "), call. = FALSE)
   data <- .tracer_network_data(candidate)
   keys <- .tracer_id_key(data$ID[!.tracer_table_is_missing(data$ID)])
-  if (anyDuplicated(keys)) stop("IDs must be unique without regard to case.", call. = FALSE)
+  if (!allow_existing_duplicates && anyDuplicated(keys)) {
+    stop("IDs must be unique without regard to case.", call. = FALSE)
+  }
   candidate
 }
 
@@ -408,12 +412,17 @@ rename_tracer_element <- function(network, id, new_local_id, row = NULL) {
     stop(paste0("ID '", new_id, "' already exists."), call. = FALSE)
   }
   data$ID[[row]] <- new_id
-  if (old_id_count == 1L) {
-    updated <- .tracer_network_rewrite_map(data, stats::setNames(new_id, old_id))
-  } else {
-    updated <- data
+  # Only node renames update edge endpoints; renaming an edge changes just its ID.
+  if (data$Type[[row]] == "node" && old_id_count == 1L) {
+    edge_rows <- which(!is.na(data$Type) & data$Type == "edge")
+    rewritten <- .tracer_network_rewrite_map(
+      data[edge_rows, , drop = FALSE], stats::setNames(new_id, old_id)
+    )
+    for (field in c("From", "To")) data[[field]][edge_rows] <- rewritten[[field]]
   }
-  .tracer_network_validate_mapping(network, .tracer_network_from_data(updated))
+  .tracer_network_validate_mapping(
+    network, .tracer_network_from_data(data), allow_existing_duplicates = TRUE
+  )
 }
 
 #' Add an empty capsule to the selected hierarchy level
@@ -580,6 +589,20 @@ replace_tracer_network_level <- function(network, path, table) {
     }, character(1)),
     imported$ID
   )
+  # Same-level endpoints that match no imported row are rebased too, so they stay
+  # unresolved references of the destination level instead of pointing at the source.
+  endpoints <- unlist(imported[c("From", "To")], use.names = FALSE)
+  endpoints <- unique(endpoints[!.tracer_table_is_missing(endpoints)])
+  same_level <- vapply(endpoints, function(reference) {
+    owner <- .tracer_network_owner(reference)
+    !is.na(owner) && .tracer_id_key(owner) == .tracer_id_key(source_owner)
+  }, logical(1))
+  unresolved <- endpoints[same_level & !.tracer_id_key(endpoints) %in% .tracer_id_key(names(id_map))]
+  if (length(unresolved) > 0L) {
+    id_map <- c(id_map, stats::setNames(
+      paste0(path, substring(unresolved, nchar(source_owner) + 1L)), unresolved
+    ))
+  }
   imported <- .tracer_network_rewrite_map(imported, id_map)
 
   data <- .tracer_network_data(network)

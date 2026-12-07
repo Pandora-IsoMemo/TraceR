@@ -492,7 +492,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     output$download_csv <- downloadHandler(
       filename = function() "data.csv",
       content = function(file) {
-        utils::write.csv(export_table()$data, file, row.names = FALSE, na = "", fileEncoding = "UTF-8")
+        utils::write.csv(.tracer_table_csv_safe(export_table()$data), file, row.names = FALSE, na = "", fileEncoding = "UTF-8")
       }
     )
 
