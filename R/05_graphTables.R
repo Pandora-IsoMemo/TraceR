@@ -28,8 +28,8 @@ as.graph_tables <- function(x, ...) {
 #' renderer errors on empty or `NA` edge labels; the space is visually blank.
 #'
 #' Conversion fails if validation reports errors or unresolved references.
-#' Completely blank editing rows are ignored. References are resolved only
-#' within the current table; hierarchical capsule paths are not supported.
+#' Completely blank editing rows are ignored. IDs and references remain
+#' absolute in the graph's `tracer_id` metadata.
 #'
 #' @param x A structurally valid `tracer_table`.
 #' @param ... Unused.

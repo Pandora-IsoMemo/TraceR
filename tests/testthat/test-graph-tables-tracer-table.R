@@ -1,13 +1,16 @@
 make_graph_table <- function(ids, labels, types, from = rep(NA_character_, length(ids)), to = rep(NA_character_, length(ids))) {
   data <- new_tracer_table()$data
+  absolute_id <- function(value) {
+    if (is.na(value) || !nzchar(value) || startsWith(value, "Root.")) value else paste0("Root.", value)
+  }
   if (length(ids) > 0L) {
     data[seq_along(ids), ] <- NA_character_
   }
-  data$ID <- ids
+  data$ID <- vapply(ids, absolute_id, character(1))
   data$Label <- labels
   data$Type <- types
-  data$From <- from
-  data$To <- to
+  data$From <- vapply(from, absolute_id, character(1))
+  data$To <- vapply(to, absolute_id, character(1))
   new_tracer_table(data)
 }
 
@@ -54,7 +57,7 @@ test_that("nodes and capsules map to styled nodes and edges use mapped graph IDs
   graph_tables <- as.graph_tables(table)
 
   expect_equal(graph_tables$nodes$id, c(1L, 2L, 3L))
-  expect_equal(graph_tables$nodes$tracer_id, c("capsule-x", "node-A", "node-B"))
+  expect_equal(graph_tables$nodes$tracer_id, c("Root.capsule-x", "Root.node-A", "Root.node-B"))
   expect_equal(graph_tables$nodes$type, c("capsule", "node", "node"))
   expect_equal(graph_tables$nodes$tracer_type, graph_tables$nodes$type)
   expect_equal(graph_tables$nodes$tracer_unique_identifier, c("capsule-uid", "node-uid", "node-uid-2"))
@@ -69,7 +72,7 @@ test_that("nodes and capsules map to styled nodes and edges use mapped graph IDs
   expect_equal(graph_tables$edges$id, 1:3)
   expect_equal(graph_tables$edges$from, c(2L, 2L, 2L))
   expect_equal(graph_tables$edges$to, c(2L, 1L, 3L))
-  expect_equal(graph_tables$edges$tracer_id, c("edge-loop", "edge-link", "edge-parallel"))
+  expect_equal(graph_tables$edges$tracer_id, c("Root.edge-loop", "Root.edge-link", "Root.edge-parallel"))
   expect_equal(graph_tables$edges$tracer_type, rep("edge", 3))
   expect_equal(graph_tables$edges$tracer_unique_identifier, c("edge-uid", "edge-uid-2", "edge-uid-3"))
   expect_equal(graph_tables$edges$label, c(" ", "Contains", "Same label"))
@@ -88,7 +91,7 @@ test_that("conversion ignores blank editing rows and supports reordered and rena
 
   expect_equal(nrow(converted$nodes), 1L)
   expect_equal(nrow(converted$edges), 0L)
-  expect_equal(converted$nodes$tracer_id, "source-id")
+  expect_equal(converted$nodes$tracer_id, "Root.source-id")
 })
 
 test_that("validation errors and unresolved references prevent conversion", {

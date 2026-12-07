@@ -1,5 +1,12 @@
 # TraceR (development version)
 
+# TraceR 26.12.1
+
+## Updates
+- Replaced path-keyed child tables with one network-wide canonical table using absolute hierarchical IDs.
+- Added selected-level table projections, network-wide Save/Reset, and capsule-aware JSON/ZIP import behavior.
+- Clipboard output now uses canonical IDs, and imports reject incompatible table schemas.
+
 # TraceR 26.12.0
 
 ## Updates

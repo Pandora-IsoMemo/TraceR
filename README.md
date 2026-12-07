@@ -8,9 +8,10 @@
 
 TraceR is a Shiny application and R package for describing a directed network
 as editable tables and visualizing them with DiagrammeR. A network can contain
-hierarchically nested capsules. The app displays and edits one selected level
-at a time; each level contains node, edge, and capsule rows, and its graph is
-derived from the same table.
+hierarchically nested capsules. One network-wide table is the canonical record:
+every node, edge, and capsule has a globally unique absolute ID such as
+`Root.N1` or `Root.C1.N1`. The app displays one level at a time as a `Path` and
+`Local ID` projection, and derives its graph from that same canonical table.
 
 ## Get Started
 
@@ -30,10 +31,11 @@ From a development checkout, use `devtools::load_all()` followed by
 4. Open **Network Graph** to inspect the graph derived from the selected table.
 5. Use **Download Network** to retain the complete hierarchy as a ZIP archive.
 
-Validation feedback preserves incomplete edits. IDs must be unique within each
-level, Type must be `node`, `edge`, or `capsule`, and edge endpoints refer to
-node/capsule IDs in that same level. Errors block Save and table JSON exchange.
-Unresolved references are warnings: they permit Save and table JSON exchange but
+Validation feedback preserves incomplete edits. IDs must be unique across the
+network without regard to case, Type must be `node`, `edge`, or `capsule`, and
+edge endpoints use absolute IDs. References to an existing element at another
+level are errors; unresolved references are warnings. Errors block Save and
+table JSON exchange. Unresolved references permit Save and JSON exchange but
 prevent graph rendering until resolved. Capsule collapsing performs additional
 preflight checks and reports blocking issues without partially changing the
 network.
@@ -42,15 +44,15 @@ network.
 
 **Save is a session-local checkpoint, not permanent storage or a download.**
 **Reset** restores that checkpoint after confirmation. Save and Reset apply to
-the selected level and its structural changes, including capsule operations.
+the complete network.
 Loading or importing a replacement network asks before discarding unsaved work.
 Closing or restarting the Shiny session loses its checkpoint.
 
 | Option | What it retains |
 |--------|-----------------|
 | Network ZIP (`network.zip`) | The complete working network, including all capsule tables and hierarchy. |
-| Unsigned table download (`data.json`) | The currently selected table, including unsaved edits; it does not include descendant tables. |
-| Signed table download (`data-signed.json`) | The same selected-table payload plus an experimental RSA-SHA256 signature. |
+| Unsigned table download (`data.json`) | The currently selected level, including unsaved edits; IDs and edge references remain absolute. |
+| Signed table download (`data-signed.json`) | The same selected-level payload plus an experimental RSA-SHA256 signature. |
 | Download Session (`.tracer`) | The complete working network, selected capsule path, and application inputs in an unsigned DataTools bundle; it does not include the saved checkpoint. |
 
 The Network ZIP controls are in the sidebar. **Import Network** replaces the
@@ -60,21 +62,21 @@ adds an imported hierarchy beneath a new capsule at the selected level.
 The table download is labeled **Download** when no private key is loaded, or
 **Download JSON** alongside **Download Signed JSON** when a key is available.
 Table **Import** and **Import Session** are separate actions. Table JSON imports
-restore only that table as the root level, with empty child tables for any
-capsule rows. Session imports restore the full working hierarchy and
-application inputs; they restore the selected path when it has a checkpoint
-mapping, otherwise they select the nearest checkpointable ancestor (normally
-Root). The saved checkpoint is unchanged. Legacy graph JSON and graph-only
-sessions are unsupported. Older table-only session bundles are restored as
-root networks with empty child tables for capsule rows; descendant data that
-was not serialized cannot be recovered.
+replace the selected level and its descendants after confirmation. Optional
+column names must match the network schema; mismatches are rejected so the JSON
+can be corrected before retrying. Session imports restore the full working
+hierarchy and application inputs. The saved checkpoint is unchanged. Legacy
+graph JSON and graph-only sessions are unsupported.
+
+Clipboard **Copy** uses the same canonical absolute-ID columns as JSON; the
+editable `Path` and `Local ID` display columns are not copied as separate ID
+fields.
 
 ### Capsule operations
 
 The tree navigates the network hierarchy. **Add into current**, **Rename
 current**, and **Delete current capsule** manage the selected capsule. Deleting
-a capsule removes its subtree but does not rewrite parent-level edges that refer
-to it; those references become validation warnings.
+a capsule removes its subtree and any edges affected by that deletion.
 
 **Collapse current capsule** promotes its immediate contents one level, prefixes
 promoted IDs with the capsule ID, updates internal edge references and
@@ -108,18 +110,17 @@ Signatures do not yet identify authors/downloaders.
 - [Release notes](https://pandora-isomemo.github.io/TraceR/news/index.html) describe changes over time, not the complete current feature set.
 
 The guides are also standard package vignettes: use `browseVignettes("TraceR")`
-when they are included in the installed package. Hierarchical edge references,
-cross-level edges, stable internal IDs independent of user IDs, permanent
-storage, templates, revision history, authenticated authorship, and configurable
-graph appearance remain future work. Networks are directed but are not required
-to be acyclic.
+when they are included in the installed package. Cross-level edges, stable
+internal IDs independent of user IDs, permanent storage, templates, revision
+history, authenticated authorship, and configurable graph appearance remain
+future work. Networks are directed but are not required to be acyclic.
 
 ## Development
 
-The application server owns working and saved `tracer_network` values, a
-working-to-saved capsule path map, the selected path, and the selected
-`tracer_table`. The Table module edits that selected table; the Network module
-derives its graph; and the sidebar coordinates navigation and capsule actions.
+The application server owns working and saved `tracer_network` values and the
+selected absolute path. The Table module edits a selected-level projection of
+the canonical table; the Network module derives its graph; and the sidebar
+coordinates navigation and capsule actions.
 See the developer guide before changing persistence or network state.
 
 From the checkout, run:

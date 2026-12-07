@@ -2,21 +2,18 @@
 % Please edit documentation in R/07_tracerNetwork.R
 \name{remove_tracer_capsule}
 \alias{remove_tracer_capsule}
-\title{Remove a capsule and its descendants}
+\title{Remove a capsule subtree and all affected edges}
 \usage{
-remove_tracer_capsule(network, path, parent_table = NULL)
+remove_tracer_capsule(network, path)
 }
 \arguments{
 \item{network}{A \code{tracer_network}.}
 
-\item{path}{Capsule path to remove.}
-
-\item{parent_table}{Optional current parent-table value to preserve other
-unsaved edits.}
+\item{path}{Absolute capsule ID.}
 }
 \value{
 An updated \code{tracer_network}.
 }
 \description{
-Remove a capsule and its descendants
+Remove a capsule subtree and all affected edges
 }

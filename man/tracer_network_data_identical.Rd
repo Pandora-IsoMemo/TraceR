@@ -10,8 +10,9 @@ tracer_network_data_identical(x, y)
 \item{x, y}{Objects to compare.}
 }
 \value{
-\code{TRUE} when both networks contain the same paths and table data.
+\code{TRUE} when canonical table columns and values match, regardless of
+row order.
 }
 \description{
-Table row names are ignored, as in \code{\link[=tracer_table_data_identical]{tracer_table_data_identical()}}.
+Compare two TraceR networks
 }

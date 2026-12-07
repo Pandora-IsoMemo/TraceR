@@ -13,10 +13,6 @@ mod_table_ui(id)
 Editable table UI
 }
 \description{
-Displays the eleven-column \code{tracer_table} with editable cells, row controls,
-optional-column renaming, and validation feedback. All rows share a fixed-
-height scrolling viewport without pagination. New tables start at the top,
-while adding a row clears sorting and filters, then scrolls to the appended
-row. Required column names are fixed; optional names are stored only in the
-data frame.
+Displays a level-specific projection of the canonical network table.
+Absolute IDs are presented as a read-only Path and editable Local ID.
 }

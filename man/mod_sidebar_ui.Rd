@@ -15,11 +15,10 @@ Shared application controls
 \description{
 Displays network-table actions, capsule navigation, persistence controls,
 and session controls.
-Session downloads store the shared \code{tracer_table} as data and capture the
-root Shiny inputs. Session imports are returned to the application server,
-which validates and installs the table before restoring those inputs. The
-Save checkpoint is session-local; Reset restores the last checkpoint after
-confirmation. Whole-network ZIP import/export is separate from DataTools
-session import/export. Network-table JSON import/export lives in the table
-module.
+Session downloads store the canonical \code{tracer_network} and selected absolute
+path, and capture the root Shiny inputs. Session imports are returned to the
+application server, which validates and installs the network before
+restoring those inputs. Save and Reset apply to the complete network.
+Whole-network ZIP import/export is separate from DataTools session
+import/export. Selected-level JSON import/export lives in the table module.
 }

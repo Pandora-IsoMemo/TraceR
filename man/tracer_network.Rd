@@ -5,7 +5,6 @@
 \alias{tracer_network}
 \title{The TraceR network class}
 \description{
-A \code{tracer_network} stores one root \code{tracer_table} and a named list of
-descendant tables indexed by slash-separated capsule paths. The root path
-is the empty string.
+A \code{tracer_network} owns one canonical data frame containing every network
+element. IDs are absolute and hierarchy is derived from their \code{Root.} path.
 }

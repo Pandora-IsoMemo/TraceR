@@ -2,7 +2,7 @@
 % Please edit documentation in R/07_tracerNetwork.R
 \name{tracer_network_paths}
 \alias{tracer_network_paths}
-\title{List table paths in a TraceR network}
+\title{List absolute capsule paths in a network}
 \usage{
 tracer_network_paths(network)
 }
@@ -10,8 +10,8 @@ tracer_network_paths(network)
 \item{network}{A \code{tracer_network}.}
 }
 \value{
-The root path \code{""} followed by descendant capsule paths.
+\code{Root} followed by capsule IDs in hierarchy order.
 }
 \description{
-List table paths in a TraceR network
+List absolute capsule paths in a network
 }

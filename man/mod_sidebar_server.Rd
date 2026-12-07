@@ -19,7 +19,7 @@ mod_sidebar_server(
 
 \item{current_network}{Required reactive value containing the \code{tracer_network}}
 
-\item{unsaved_changes}{Reactive logical indicating whether the table is dirty}
+\item{unsaved_changes}{Reactive logical indicating whether the network is dirty}
 
 \item{selected_path}{Reactive value containing the selected capsule path}
 }

@@ -2,18 +2,18 @@
 % Please edit documentation in R/07_tracerNetwork.R
 \name{get_tracer_table}
 \alias{get_tracer_table}
-\title{Retrieve a table from a TraceR network}
+\title{Retrieve a level-specific table projection}
 \usage{
-get_tracer_table(network, path = "")
+get_tracer_table(network, path = .tracer_network_root)
 }
 \arguments{
 \item{network}{A \code{tracer_network}.}
 
-\item{path}{Capsule path, or \code{""} for the root.}
+\item{path}{Absolute capsule path, or \code{Root} for the root level.}
 }
 \value{
-The \code{tracer_table} at \code{path}.
+A \code{tracer_table} projection containing records owned by \code{path}.
 }
 \description{
-Retrieve a table from a TraceR network
+Retrieve a level-specific table projection
 }

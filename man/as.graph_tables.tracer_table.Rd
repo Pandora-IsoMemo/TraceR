@@ -28,8 +28,8 @@ edge labels are represented by a single space because DiagrammeR's current
 renderer errors on empty or \code{NA} edge labels; the space is visually blank.
 
 Conversion fails if validation reports errors or unresolved references.
-Completely blank editing rows are ignored. References are resolved only
-within the current table; hierarchical capsule paths are not supported.
+Completely blank editing rows are ignored. IDs and references remain
+absolute in the graph's \code{tracer_id} metadata.
 }
 \examples{
 table <- new_tracer_table()

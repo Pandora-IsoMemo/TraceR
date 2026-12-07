@@ -1,11 +1,7 @@
 #' Table module UI
 #'
-#' Displays the eleven-column `tracer_table` with editable cells, row controls,
-#' optional-column renaming, and validation feedback. All rows share a fixed-
-#' height scrolling viewport without pagination. New tables start at the top,
-#' while adding a row clears sorting and filters, then scrolls to the appended
-#' row. Required column names are fixed; optional names are stored only in the
-#' data frame.
+#' Displays a level-specific projection of the canonical network table.
+#' Absolute IDs are presented as a read-only Path and editable Local ID.
 #'
 #' @param id Module ID
 #' @return Editable table UI
@@ -30,12 +26,12 @@ mod_table_ui <- function(id) {
     uiOutput(ns("validation")),
     DT::DTOutput(ns("table")),
     tags$hr(),
-    tags$h4("Table JSON"),
+    tags$h4("Table JSON and CSV"),
     fluidRow(
       column(
         3,
         uiOutput(ns("table_download_controls")),
-        DataTools::importUI(ns("table_import"), label = "Import (Signed) JSON")
+        DataTools::importUI(ns("table_import"), label = "Import JSON")
       )
     ),
     tags$style(htmltools::HTML("#table-table .dataTables_scrollBody tbody td { height: 1.5em; }")),
@@ -44,30 +40,9 @@ mod_table_ui <- function(id) {
         function scrollTable() {
           var output = document.getElementById(message.id);
           var body = output && output.querySelector('.dataTables_scrollBody');
-          if (body) {
-            body.scrollTop = message.action === 'bottom' ? body.scrollHeight : 0;
-          }
+          if (body) body.scrollTop = message.action === 'bottom' ? body.scrollHeight : 0;
         }
-        [0, 100, 300].forEach(function(delay) {
-          setTimeout(scrollTable, delay);
-        });
-      });
-
-      Shiny.addCustomMessageHandler('traceRAppendTableRow', function(message) {
-        var output = document.getElementById(message.id);
-        var body = output && output.querySelector('.dataTables_scrollBody');
-        var tableElement = body && body.querySelector('table');
-        if (!tableElement || !$.fn.DataTable.isDataTable(tableElement)) return;
-
-        var table = $(tableElement).DataTable();
-        var scrollAfterAppend = function() {
-          if (table.rows().count() < message.expectedRows) return;
-          $(tableElement).off('draw.dt.traceRAppend', scrollAfterAppend);
-          body.scrollTop = body.scrollHeight;
-        };
-
-        $(tableElement).on('draw.dt.traceRAppend', scrollAfterAppend);
-        table.order([]);
+        [0, 100, 300].forEach(function(delay) { setTimeout(scrollTable, delay); });
       });
     "))
   )
@@ -75,26 +50,48 @@ mod_table_ui <- function(id) {
 
 #' Table module server
 #'
-#' Cell edits and row operations update the supplied shared table reactive.
-#' Renaming a node with a valid, unique ID updates matching edge endpoints in
-#' the same table atomically. Renaming an edge changes only its ID.
-#' Invalid ID renames are rejected with feedback. Other invalid intermediate
-#' content is retained and reported for the Network
-#' module to handle. The module also provides network-table JSON download
-#' (signed when a private key is supplied) and import.
+#' The module edits a projection of the supplied canonical network. It does
+#' not own or retain a mutable level table.
 #'
 #' @param id Module ID
-#' @param current_table Reactive value containing the shared `tracer_table`
-#' @param private_key Optional RSA private key for signed table downloads
-#' @return A list with `scroll_to_top()`, the `table_import` reactive, and the
-#'   monotonically increasing `table_import_request_id` used to distinguish
-#'   repeated imports.
+#' @param current_network Reactive value containing the canonical network
+#' @param selected_path Reactive absolute path for the selected level
+#' @param private_key Optional RSA private key for signed JSON downloads
+#' @return A list with table import information and a scroll helper
 #' @export
-mod_table_server <- function(id, current_table, private_key = NULL) {
+mod_table_server <- function(id, current_network, selected_path, private_key = NULL) {
   moduleServer(id, function(input, output, session) {
     feedback <- reactiveVal(NULL)
-    column_names <- reactiveVal(isolate(names(current_table()$data)))
+    pending_add <- reactiveVal(FALSE)
+    pending_delete <- reactiveVal(NULL)
     proxy <- DT::dataTableProxy("table", session = session)
+
+    level_table <- reactive(get_tracer_table(current_network(), selected_path()))
+
+    table_view <- reactive({
+      path <- selected_path()
+      data <- level_table()$data
+      view <- data.frame(
+        Path = rep(paste0(path, "."), nrow(data)),
+        `Local ID` = vapply(data$ID, .tracer_network_local_id, character(1)),
+        ID = data$ID,
+        data[, setdiff(names(data), "ID"), drop = FALSE],
+        check.names = FALSE,
+        stringsAsFactors = FALSE
+      )
+      view$.tracer_row <- .tracer_network_level_rows(current_network(), path)
+      if (isTRUE(pending_add())) {
+        blank <- as.data.frame(
+          stats::setNames(rep(list(""), ncol(view) - 1L), names(view)[-ncol(view)]),
+          check.names = FALSE,
+          stringsAsFactors = FALSE
+        )
+        blank$ID <- ""
+        blank$.tracer_row <- NA_integer_
+        view <- rbind(view, blank)
+      }
+      view
+    })
 
     request_scroll <- function(action) {
       session$onFlushed(function() {
@@ -105,60 +102,43 @@ mod_table_server <- function(id, current_table, private_key = NULL) {
       }, once = TRUE)
     }
 
-    prepare_append <- function(expected_rows) {
-      session$sendCustomMessage(
-        "traceRAppendTableRow",
-        list(id = session$ns("table"), expectedRows = expected_rows)
-      )
-      DT::clearSearch(proxy)
-    }
-
     output$table <- DT::renderDT({
-      column_names()
-      data <- isolate(current_table()$data)
+      view <- table_view()
+      copy_columns <- c(2L, if (ncol(view) > 5L) seq.int(3L, ncol(view) - 2L))
       DT::datatable(
-        data,
+        view,
         class = "display nowrap",
         rownames = FALSE,
         filter = "top",
         selection = "single",
-        editable = list(target = "cell"),
+        editable = list(
+          target = "cell",
+          disable = list(columns = c(0L, 2L, ncol(view) - 1L))
+        ),
+        extensions = "Buttons",
         options = list(
           paging = FALSE,
           scrollX = TRUE,
           scrollY = "400px",
           scrollCollapse = FALSE,
-          lengthChange = FALSE
+          lengthChange = FALSE,
+          dom = "Bfrtip",
+          buttons = list(list(
+            extend = "copyHtml5",
+            text = "Copy canonical table",
+            exportOptions = list(columns = copy_columns)
+          )),
+          columnDefs = list(
+            list(targets = 2L, visible = FALSE),
+            list(targets = ncol(view) - 1L, visible = FALSE)
+          )
         )
       )
     })
 
-    observeEvent(current_table(), {
-      data <- current_table()$data
-      if (!identical(names(data), column_names())) {
-        column_names(names(data))
-        return()
-      }
-
-      DT::replaceData(
-        proxy,
-        data,
-        rownames = FALSE,
-        resetPaging = FALSE,
-        clearSelection = "none"
-      )
-    }, ignoreInit = TRUE)
-
     output$optional_column_selector <- renderUI({
-      optional_columns <- setdiff(
-        column_names(),
-        c("ID", "Label", "Type", "From", "To", "Unique identifier")
-      )
-      selectInput(
-        session$ns("optional_column"),
-        "Optional column",
-        choices = optional_columns
-      )
+      optional_columns <- setdiff(names(level_table()$data), .tracer_table_required_columns)
+      selectInput(session$ns("optional_column"), "Optional column", choices = optional_columns)
     })
 
     output$feedback <- renderUI({
@@ -168,99 +148,200 @@ mod_table_server <- function(id, current_table, private_key = NULL) {
     })
 
     output$validation <- renderUI({
-      result <- validate_tracer_table(current_table())
+      result <- validate_tracer_network(current_network())
       issues <- c(result$errors$message, result$warnings$message)
       if (length(issues) == 0L) return(NULL)
-
       tags$div(
         class = if (nrow(result$errors) > 0L) "alert alert-danger" else "alert alert-warning",
         role = "alert",
-        tags$strong(if (nrow(result$errors) > 0L) "Table has validation errors" else "Table has warnings"),
+        tags$strong(if (nrow(result$errors) > 0L) "Network has validation errors" else "Network has warnings"),
         tags$ul(lapply(issues, tags$li))
       )
     })
 
+    restore_view <- function() {
+      DT::replaceData(
+        proxy, table_view(), rownames = FALSE,
+        resetPaging = FALSE, clearSelection = "none"
+      )
+    }
+
     observeEvent(input$table_cell_edit, {
       edit <- input$table_cell_edit
-      current <- current_table()
+      view <- table_view()
       row <- edit$row
       column <- edit$col + 1L
-      field <- names(current$data)[column]
+      if (row < 1L || row > nrow(view) || column < 1L || column > ncol(view)) return()
 
-      if (row >= 1L && row <= nrow(current$data) &&
-          identical(field, "ID") && identical(current$data$Type[row], "capsule")) {
-        feedback(list(type = "warning", text = "Rename capsules using the capsule controls."))
-        DT::replaceData(proxy, current$data, rownames = FALSE,
-                        resetPaging = FALSE, clearSelection = "none")
+      field <- names(view)[[column]]
+      if (field %in% c("Path", "ID", ".tracer_row")) {
+        feedback(list(type = "warning", text = "Edit the Local ID, not the read-only path."))
+        restore_view()
         return()
       }
-      if (row >= 1L && row <= nrow(current$data) && identical(field, "Type")) {
-        old_type <- current$data$Type[row]
-        if (identical(old_type, "capsule") || identical(edit$value, "capsule")) {
-          feedback(list(type = "warning", text = "Create or remove capsules using the capsule controls."))
-          DT::replaceData(proxy, current$data, rownames = FALSE,
-                          resetPaging = FALSE, clearSelection = "none")
+
+      row_key <- view$.tracer_row[[row]]
+      if (is.na(row_key)) {
+        if (!identical(field, "Local ID")) {
+          feedback(list(type = "warning", text = "Enter a Local ID before editing the new row."))
+          restore_view()
           return()
         }
-      }
-
-      if (row >= 1L && row <= nrow(current$data) &&
-          identical(field, "ID") && current$data$Type[row] %in% c("node", "edge")) {
-        renamed <- tryCatch(
-          .tracer_table_rename_id(current, row, edit$value),
-          error = function(error) error
+        local_id <- .tracer_nfc(edit$value)
+        local_error <- .tracer_local_id_error(local_id)
+        if (!is.null(local_error)) {
+          feedback(list(type = "warning", text = local_error))
+          restore_view()
+          return()
+        }
+        network <- current_network()
+        data <- .tracer_network_data(network)
+        row_data <- as.data.frame(
+          stats::setNames(rep(list(""), ncol(data)), names(data)),
+          check.names = FALSE,
+          stringsAsFactors = FALSE
         )
-        if (inherits(renamed, "error")) {
-          feedback(list(type = "warning", text = conditionMessage(renamed)))
-          DT::replaceData(proxy, current$data, rownames = FALSE,
-                          resetPaging = FALSE, clearSelection = "none")
+        row_data$ID <- .tracer_network_join(selected_path(), local_id)
+        updated <- tryCatch(new_tracer_network(rbind(data, row_data)), error = identity)
+        if (inherits(updated, "error")) {
+          feedback(list(type = "warning", text = conditionMessage(updated)))
+          restore_view()
           return()
         }
-        current_table(renamed$table)
-        feedback(if (is.null(renamed$notice)) NULL else list(type = "warning", text = renamed$notice))
+        current_network(updated)
+        pending_add(FALSE)
+        feedback(if (grepl("_", local_id, fixed = TRUE)) {
+          list(type = "warning", text = "A single underscore is allowed and is also used in IDs generated by capsule collapsing.")
+        } else NULL)
         return()
       }
 
-      data <- DT::editData(current$data, edit, rownames = FALSE)
-      current_table(new_tracer_table(data))
+      network <- current_network()
+      canonical_id <- view$ID[[row]]
+      if (identical(field, "Local ID")) {
+        duplicate_id <- sum(
+          !is.na(.tracer_network_data(network)$ID) &
+            .tracer_id_key(.tracer_network_data(network)$ID) == .tracer_id_key(canonical_id)
+        ) > 1L
+        result <- tryCatch(
+          rename_tracer_element(network, canonical_id, edit$value, row = row_key),
+          error = identity
+        )
+        if (inherits(result, "error")) {
+          feedback(list(type = "warning", text = conditionMessage(result)))
+          restore_view()
+          return()
+        }
+        current_network(result)
+        local_id <- .tracer_nfc(edit$value)
+        feedback(if (duplicate_id) {
+          list(
+            type = "warning",
+            text = "This ID was duplicated. References were left unchanged because their intended target was ambiguous."
+          )
+        } else if (grepl("_", local_id, fixed = TRUE)) {
+          list(type = "warning", text = "A single underscore is allowed and is also used in IDs generated by capsule collapsing.")
+        } else NULL)
+        return()
+      }
+
+      if (identical(field, "Type") &&
+          (identical(.tracer_network_data(network)$Type[[row_key]], "capsule") ||
+           identical(edit$value, "capsule"))) {
+        feedback(list(type = "warning", text = "Create or remove capsules using the capsule controls."))
+        restore_view()
+        return()
+      }
+
+      table <- level_table()
+      level_row <- match(row_key, .tracer_network_level_rows(network, selected_path()))
+      table$data[[field]][[level_row]] <- edit$value
+      updated <- tryCatch(
+        set_tracer_table(network, selected_path(), new_tracer_table(table$data)),
+        error = identity
+      )
+      if (inherits(updated, "error")) {
+        feedback(list(type = "warning", text = conditionMessage(updated)))
+        restore_view()
+      } else {
+        current_network(updated)
+        feedback(NULL)
+      }
     })
 
     observeEvent(input$add_row, {
-      data <- current_table()$data
-      blank_row <- as.data.frame(
-        stats::setNames(rep(list(""), ncol(data)), names(data)),
-        check.names = FALSE,
-        stringsAsFactors = FALSE
-      )
-      new_data <- rbind(data, blank_row)
-      prepare_append(nrow(new_data))
-      current_table(new_tracer_table(new_data))
+      pending_add(TRUE)
+      feedback(NULL)
+      request_scroll("bottom")
     })
 
     observeEvent(input$delete_row, {
       selected <- input$table_rows_selected
-      if (length(selected) != 1L || selected < 1L || selected > nrow(current_table()$data)) {
+      view <- table_view()
+      if (length(selected) != 1L || selected < 1L || selected > nrow(view)) return()
+      row <- selected[[1L]]
+      if (is.na(view$.tracer_row[[row]])) {
+        pending_add(FALSE)
         return()
       }
-
-      if (identical(current_table()$data$Type[selected], "capsule")) {
+      network <- current_network()
+      canonical_id <- view$ID[[row]]
+      type <- .tracer_network_data(network)$Type[[view$.tracer_row[[row]]]]
+      if (identical(type, "capsule")) {
         feedback(list(type = "warning", text = "Delete capsules using the capsule controls."))
         return()
       }
-
-      data <- current_table()$data[-selected, , drop = FALSE]
-      current_table(new_tracer_table(data))
+      if (identical(type, "node")) {
+        plan <- tracer_network_delete_plan(
+          network, canonical_id, row = view$.tracer_row[[row]]
+        )
+        pending_delete(list(network = network, plan = plan))
+        showModal(modalDialog(
+          title = "Delete node and affected edges?",
+          tags$p("The following elements will be deleted:"),
+          tags$ul(lapply(plan$deleted_ids, tags$li)),
+          tags$p(paste(nrow(plan$removed_edges), "affected edges will also be removed:")),
+          if (nrow(plan$removed_edges) > 0L) {
+            tags$ul(lapply(plan$removed_edges$id, tags$li))
+          },
+          footer = tagList(
+            actionButton(session$ns("cancel_delete"), "Cancel"),
+            actionButton(session$ns("confirm_delete"), "Delete", class = "btn-warning")
+          ),
+          easyClose = FALSE
+        ))
+        return()
+      }
+      data <- .tracer_network_data(network)
+      current_network(new_tracer_network(data[-view$.tracer_row[[row]], , drop = FALSE]))
     })
 
-    observeEvent(input$rename_optional_column, {
-      data <- current_table()$data
-      optional_columns <- setdiff(
-        names(data),
-        c("ID", "Label", "Type", "From", "To", "Unique identifier")
-      )
-      new_name <- input$optional_column_name
+    observeEvent(input$confirm_delete, {
+      removeModal()
+      pending <- pending_delete()
+      pending_delete(NULL)
+      if (is.null(pending)) return()
+      if (!tracer_network_data_identical(current_network(), pending$network)) {
+        showNotification("The network changed. Review the deletion again.", type = "warning")
+        return()
+      }
+      current_network(remove_tracer_element(
+        current_network(), pending$plan$id, row = pending$plan$row
+      ))
+      feedback(NULL)
+    }, ignoreInit = TRUE)
 
-      if (is.null(input$optional_column) || !input$optional_column %in% optional_columns) {
+    observeEvent(input$cancel_delete, {
+      pending_delete(NULL)
+      removeModal()
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$rename_optional_column, {
+      data <- .tracer_network_data(current_network())
+      optional_columns <- setdiff(names(data), .tracer_table_required_columns)
+      old_name <- input$optional_column
+      new_name <- input$optional_column_name
+      if (is.null(old_name) || !old_name %in% optional_columns) {
         feedback(list(type = "warning", text = "Select an optional column to rename."))
         return()
       }
@@ -268,73 +349,68 @@ mod_table_server <- function(id, current_table, private_key = NULL) {
         feedback(list(type = "warning", text = "Column names cannot be empty."))
         return()
       }
-      if (new_name %in% setdiff(names(data), input$optional_column)) {
+      if (new_name %in% setdiff(names(data), old_name)) {
         feedback(list(type = "warning", text = "Column names must be unique."))
         return()
       }
-
-      names(data)[match(input$optional_column, names(data))] <- new_name
-      current_table(new_tracer_table(data))
+      names(data)[match(old_name, names(data))] <- new_name
+      current_network(new_tracer_network(data))
       feedback(NULL)
     })
 
     output$table_download_controls <- renderUI({
-      if (is.null(private_key)) {
-        return(downloadButton(session$ns("download_table"), "Download", style = "width: 100%;"))
-      }
-
-      tagList(
+      buttons <- list(
         downloadButton(session$ns("download_table"), "Download JSON", style = "width: 100%;"),
         tags$br(), tags$br(),
-        downloadButton(session$ns("download_signed_table"),
-                       "Download Signed JSON",
-                       style = "width: 100%;"),
-        tags$div(
-          class = "alert alert-warning",
-          role = "alert",
-          style = "margin-top: 10px; padding: 10px; font-size: 13px;",
-          tags$strong("Experimental: Signed JSON is testing only."),
-          tags$br(),
-          "Future versions may not verify current signed files. Keep an unsigned JSON copy."
-        ),
-        tags$br()
+        downloadButton(session$ns("download_csv"), "Download CSV", style = "width: 100%;")
       )
+      if (!is.null(private_key)) {
+        buttons <- c(buttons, list(
+          tags$br(), tags$br(),
+          downloadButton(session$ns("download_signed_table"), "Download Signed JSON", style = "width: 100%;")
+        ))
+      }
+      tagList(buttons)
     })
 
-    table_download_content <- function(file, signed = FALSE) {
-      table <- current_table()
+    export_table <- function() {
+      table <- level_table()
       validation <- validate_tracer_table(table)
       if (nrow(validation$errors) > 0L) {
-        shiny::showNotification(
-          paste(c("Cannot download an invalid network table:", validation$errors$message), collapse = "\n"),
-          type = "error",
-          duration = NULL
+        showNotification(
+          paste(c("Cannot export an invalid network table:", validation$errors$message), collapse = "\n"),
+          type = "error", duration = NULL
         )
         stop("Network table has validation errors.", call. = FALSE)
       }
       if (nrow(validation$warnings) > 0L) {
-        shiny::showNotification(
+        showNotification(
           paste(c("Unresolved edge references:", validation$warnings$message), collapse = "\n"),
-          type = "warning",
-          duration = NULL
+          type = "warning", duration = NULL
         )
       }
-
-      json <- if (signed) {
-        tracer_table_to_signed_json(table, private_key)
-      } else {
-        tracer_table_to_json(table)
-      }
-      writeBin(charToRaw(enc2utf8(json)), file)
+      table
     }
 
     output$download_table <- downloadHandler(
       filename = function() "data.json",
-      content = function(file) table_download_content(file)
+      content = function(file) {
+        writeBin(charToRaw(enc2utf8(tracer_table_to_json(export_table()))), file)
+      }
     )
     output$download_signed_table <- downloadHandler(
       filename = function() "data-signed.json",
-      content = function(file) table_download_content(file, signed = TRUE)
+      content = function(file) {
+        writeBin(charToRaw(enc2utf8(
+          tracer_table_to_signed_json(export_table(), private_key)
+        )), file)
+      }
+    )
+    output$download_csv <- downloadHandler(
+      filename = function() "data.csv",
+      content = function(file) {
+        utils::write.csv(export_table()$data, file, row.names = FALSE, na = "", fileEncoding = "UTF-8")
+      }
     )
 
     imported_table_json <- DataTools::importServer(
@@ -358,7 +434,6 @@ mod_table_server <- function(id, current_table, private_key = NULL) {
       req(length(imported) > 0L)
       list(request_id = request_id, data = imported)
     })
-
 
     list(
       scroll_to_top = function() request_scroll("top"),

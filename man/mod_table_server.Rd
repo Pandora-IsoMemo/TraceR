@@ -4,26 +4,21 @@
 \alias{mod_table_server}
 \title{Table module server}
 \usage{
-mod_table_server(id, current_table, private_key = NULL)
+mod_table_server(id, current_network, selected_path, private_key = NULL)
 }
 \arguments{
 \item{id}{Module ID}
 
-\item{current_table}{Reactive value containing the shared \code{tracer_table}}
+\item{current_network}{Reactive value containing the canonical network}
 
-\item{private_key}{Optional RSA private key for signed table downloads}
+\item{selected_path}{Reactive absolute path for the selected level}
+
+\item{private_key}{Optional RSA private key for signed JSON downloads}
 }
 \value{
-A list with \code{scroll_to_top()}, the \code{table_import} reactive, and the
-monotonically increasing \code{table_import_request_id} used to distinguish
-repeated imports.
+A list with table import information and a scroll helper
 }
 \description{
-Cell edits and row operations update the supplied shared table reactive.
-Renaming a node with a valid, unique ID updates matching edge endpoints in
-the same table atomically. Renaming an edge changes only its ID.
-Invalid ID renames are rejected with feedback. Other invalid intermediate
-content is retained and reported for the Network
-module to handle. The module also provides network-table JSON download
-(signed when a private key is supplied) and import.
+The module edits a projection of the supplied canonical network. It does
+not own or retain a mutable level table.
 }

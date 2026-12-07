@@ -2,31 +2,20 @@
 % Please edit documentation in R/07_tracerNetwork.R
 \name{add_tracer_capsule}
 \alias{add_tracer_capsule}
-\title{Add a capsule and empty child table}
+\title{Add an empty capsule to the selected hierarchy level}
 \usage{
-add_tracer_capsule(
-  network,
-  parent_path,
-  capsule_id,
-  parent_table = NULL,
-  child_table = new_tracer_table()
-)
+add_tracer_capsule(network, parent_path, capsule_id)
 }
 \arguments{
 \item{network}{A \code{tracer_network}.}
 
-\item{parent_path}{Parent capsule path, or \code{""} for the root.}
+\item{parent_path}{Absolute parent path.}
 
-\item{capsule_id}{New capsule ID.}
-
-\item{parent_table}{Optional current parent-table value to preserve other
-unsaved edits.}
-
-\item{child_table}{Table to use for the new child; defaults to an empty table.}
+\item{capsule_id}{Local capsule ID.}
 }
 \value{
 An updated \code{tracer_network}.
 }
 \description{
-Add a capsule and empty child table
+Add an empty capsule to the selected hierarchy level
 }
