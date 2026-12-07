@@ -374,8 +374,13 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     })
 
     export_table <- function() {
-      table <- level_table()
-      validation <- validate_tracer_table(table)
+      network <- current_network()
+      table <- get_tracer_table(network, selected_path())
+      rows <- .tracer_network_level_rows(network, selected_path())
+      validation <- validate_tracer_network(network)
+      validation <- lapply(validation, function(issues) {
+        issues[is.na(issues$row) | issues$row %in% rows, , drop = FALSE]
+      })
       if (nrow(validation$errors) > 0L) {
         showNotification(
           paste(c("Cannot export an invalid network table:", validation$errors$message), collapse = "\n"),
