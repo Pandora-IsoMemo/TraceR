@@ -50,16 +50,16 @@ shinyServer(function(input, output, session) {
   output$operation_feedback <- renderUI(TraceR:::.tracer_operation_feedback_ui(operation_feedback()))
 
   save_network_table <- function() {
-    validation <- validate_tracer_network(working_network())
-    if (nrow(validation$errors) > 0L) {
-      show_messages("Cannot save invalid network", validation$errors$message, "error")
+    check <- TraceR:::.tracer_save_check(working_network())
+    if (!check$ok) {
+      show_messages("Cannot save invalid network", check$errors, "error")
       return(FALSE)
     }
     saved_network(working_network())
-    if (nrow(validation$warnings) > 0L) {
+    if (length(check$warnings) > 0L) {
       show_messages(
         "Network saved with unresolved references",
-        c("Unresolved references:", validation$warnings$message),
+        c("Unresolved references:", check$warnings),
         "warning"
       )
     } else {
@@ -70,9 +70,8 @@ shinyServer(function(input, output, session) {
 
   reset_network_table <- function() {
     restored <- saved_network()
-    previous_path <- TraceR:::.tracer_network_nearest_path(selected_path(), tracer_network_paths(restored))
     working_network(restored)
-    selected_path(previous_path)
+    selected_path(TraceR:::.tracer_reset_target(restored, selected_path()))
     operation_feedback(NULL)
     invisible(TRUE)
   }
@@ -86,71 +85,26 @@ shinyServer(function(input, output, session) {
 
   apply_replacement <- function(replacement) {
     working_network(replacement$network)
-    requested_path <- replacement$selected_path
-    if (is.null(requested_path) || !requested_path %in% tracer_network_paths(replacement$network)) {
-      requested_path <- "Root"
-    }
-    selected_path(requested_path)
+    selected_path(TraceR:::.tracer_replacement_path(replacement))
     operation_feedback(NULL)
     table_module$scroll_to_top()
     if (!is.null(replacement$inputs)) inputs_to_restore(replacement$inputs)
-    messages <- replacement$notices
-    if (identical(replacement$source, "network_zip")) {
-      messages <- c(messages, "Whole network imported from ZIP.")
-    } else if (identical(replacement$source, "unsigned_json")) {
-      messages <- c(messages, "Selected-level JSON imported. Its authenticity was not verified.")
-    } else if (identical(replacement$source, "signed_json")) {
-      messages <- c(messages, "Signed JSON imported and its RSA-SHA256 signature verified.")
-    }
-    if (length(replacement$warnings) > 0L) {
-      messages <- c(messages, "Unresolved references:", replacement$warnings)
-    }
-    if (length(messages) > 0L) {
-      show_messages("Import complete", messages,
-                    if (length(replacement$warnings) > 0L) "warning" else "success")
-    }
+    summary <- TraceR:::.tracer_replacement_summary(replacement)
+    if (!is.null(summary)) show_messages("Import complete", summary$messages, summary$type)
     pending_replacement(NULL)
   }
 
-  request_replacement <- function(
-    network,
-    source,
-    notices = character(),
-    warnings = character(),
-    inputs = NULL,
-    selected = "Root",
-    always_confirm = FALSE
-  ) {
-    validation <- validate_tracer_network(network)
-    if (nrow(validation$errors) > 0L && !identical(source, "session")) {
-      show_messages("Could not install network", validation$errors$message, "error")
+  request_replacement <- function(network, source, ..., always_confirm = FALSE) {
+    plan <- TraceR:::.tracer_plan_replacement(
+      network, working_network(), source, ...,
+      unsaved = unsaved_changes(), always_confirm = always_confirm
+    )
+    if (!plan$ok) {
+      show_messages("Could not install network", plan$errors, "error")
       return(invisible(NULL))
     }
-    warnings <- unique(c(warnings, validation$warnings$message))
-    schema_changed <- !identical(
-      names(network$data),
-      names(working_network()$data)
-    )
-    if (schema_changed) {
-      notices <- c(
-        notices,
-        paste0(
-          "The network-wide optional columns will change to: ",
-          paste(setdiff(names(network$data), TraceR:::.tracer_table_required_columns),
-                collapse = ", "),
-          "."
-        )
-      )
-    }
-    replacement <- list(
-      network = network,
-      source = source,
-      notices = notices,
-      warnings = warnings,
-      inputs = inputs,
-      selected_path = selected
-    )
-    if (!isTRUE(unsaved_changes()) && !schema_changed && !always_confirm) {
+    replacement <- plan$replacement
+    if (!plan$confirm) {
       apply_replacement(replacement)
       return(invisible(NULL))
     }
@@ -158,8 +112,8 @@ shinyServer(function(input, output, session) {
     showModal(TraceR:::.tracer_confirm_modal(
       if (isTRUE(unsaved_changes())) "Replace unsaved network?" else "Confirm network import",
       tags$p("The working network will be replaced."),
-      if (length(notices) > 0L) tags$ul(lapply(notices, tags$li)),
-      if (length(warnings) > 0L) tags$ul(lapply(warnings, tags$li)),
+      if (length(replacement$notices) > 0L) tags$ul(lapply(replacement$notices, tags$li)),
+      if (length(replacement$warnings) > 0L) tags$ul(lapply(replacement$warnings, tags$li)),
       cancel_id = "cancel_table_replacement",
       confirm_id = "confirm_table_replacement",
       confirm_label = "Replace network"
@@ -201,11 +155,7 @@ shinyServer(function(input, output, session) {
     }
     tryCatch({
       network <- tracer_network_from_zip(archive_path)
-      request_replacement(
-        network,
-        source = "network_zip",
-        always_confirm = FALSE
-      )
+      request_replacement(network, source = "network_zip")
     }, error = function(error) {
       show_messages("Network import failed", conditionMessage(error), "error")
     })
@@ -218,18 +168,9 @@ shinyServer(function(input, output, session) {
       return()
     }
     tryCatch({
-      imported <- tracer_network_from_zip(archive_path)
-      updated <- import_tracer_network_as_capsule(
-        working_network(),
-        selected_path(),
-        sidebar$import_capsule_id(),
-        imported
-      )
-      current_schema <- names(working_network()$data)
-      if (!identical(names(updated$data), current_schema)) {
-        stop("Imported network optional column names must match the destination network.")
-      }
-      working_network(updated)
+      working_network(TraceR:::.tracer_import_zip_as_capsule(
+        working_network(), selected_path(), sidebar$import_capsule_id(), archive_path
+      ))
       show_messages("Network imported as capsule", "The imported hierarchy is now a child capsule.", "success")
     }, error = function(error) {
       show_messages("Capsule import failed", conditionMessage(error), "error")
@@ -312,19 +253,13 @@ shinyServer(function(input, output, session) {
       return()
     }
     new_id <- sidebar$rename_capsule_id()
-    new_path <- paste0(TraceR:::.tracer_network_parent_path(path), ".", TraceR:::.tracer_nfc(new_id))
     tryCatch({
-      updated <- rename_tracer_capsule(working_network(), path, new_id)
-      current_feedback <- operation_feedback()
-      if (!is.null(current_feedback) &&
-          (identical(current_feedback$parent_path, path) ||
-           startsWith(current_feedback$parent_path, paste0(path, ".")))) {
-        suffix <- substring(current_feedback$parent_path, nchar(path) + 1L)
-        current_feedback$parent_path <- paste0(new_path, suffix)
-        operation_feedback(current_feedback)
-      }
-      working_network(updated)
-      select_path(new_path)
+      renamed <- TraceR:::.tracer_plan_capsule_rename(working_network(), path, new_id)
+      operation_feedback(
+        TraceR:::.tracer_rebase_feedback_path(operation_feedback(), path, renamed$path)
+      )
+      working_network(renamed$network)
+      select_path(renamed$path)
       TraceR:::.tracer_notify_underscore_id(new_id)
     }, error = function(error) {
       show_messages("Could not rename capsule", conditionMessage(error), "error")
@@ -354,14 +289,14 @@ shinyServer(function(input, output, session) {
     pending_capsule_collapse(NULL)
     removeModal()
     if (is.null(path)) return()
-    parent <- TraceR:::.tracer_network_parent_path(path)
-    result <- tryCatch(collapse_tracer_capsule(working_network(), path), error = identity)
-    if (inherits(result, "error")) result <- TraceR:::.tracer_collapse_failure_result(path, result)
-    if (isTRUE(result$success)) {
-      working_network(result$network)
-      select_path(parent)
+    collapse <- TraceR:::.tracer_run_collapse(working_network(), path)
+    if (isTRUE(collapse$result$success)) {
+      working_network(collapse$result$network)
+      select_path(collapse$parent)
     }
-    operation_feedback(list(result = result, path_label = path, parent_path = parent, saved = FALSE))
+    operation_feedback(list(
+      result = collapse$result, path_label = path, parent_path = collapse$parent, saved = FALSE
+    ))
   }, ignoreInit = TRUE)
 
   observeEvent(input$cancel_capsule_collapse, {
@@ -398,13 +333,13 @@ shinyServer(function(input, output, session) {
     pending_capsule_deletion(NULL)
     removeModal()
     if (is.null(pending)) return()
-    if (!tracer_network_data_identical(working_network(), pending$network)) {
-      show_messages("Network changed", "Review the deletion consequences again.", "warning")
+    deletion <- TraceR:::.tracer_apply_capsule_deletion(working_network(), pending)
+    if (!deletion$ok) {
+      show_messages("Network changed", deletion$message, "warning")
       return()
     }
-    parent <- TraceR:::.tracer_network_parent_path(pending$plan$id)
-    working_network(remove_tracer_element(working_network(), pending$plan$id))
-    select_path(parent)
+    working_network(deletion$network)
+    select_path(deletion$parent)
   }, ignoreInit = TRUE)
 
   observeEvent(input$cancel_capsule_deletion, {
@@ -427,23 +362,11 @@ shinyServer(function(input, output, session) {
     req(length(uploaded) > 0L)
     imported <- uploaded[[1L]]
     tryCatch({
-      upload <- TraceR:::.tracer_read_uploaded_table(imported, public_key)
-      validation <- validate_tracer_table(upload$table)
-      if (nrow(validation$errors) > 0L) {
-        stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
-      }
-      replacement <- replace_tracer_network_level(working_network(), selected_path(), upload$table)
-      pending_replacement(list(
-        network = replacement$network,
-        source = if (upload$signed) "signed_json" else "unsigned_json",
-        notices = c(
-          paste(length(replacement$removed_ids), "existing elements will be removed."),
-          paste(nrow(replacement$removed_edges), "affected edges will also be removed.")
-        ),
-        warnings = replacement$warnings,
-        inputs = NULL,
-        selected_path = selected_path()
-      ))
+      import <- TraceR:::.tracer_plan_level_import(
+        working_network(), selected_path(), imported, public_key
+      )
+      replacement <- import$plan
+      pending_replacement(import$replacement)
       showModal(TraceR:::.tracer_confirm_modal(
         "Replace selected hierarchy level?",
         tags$p("The selected level's contents and descendants will be replaced."),
@@ -483,26 +406,22 @@ shinyServer(function(input, output, session) {
     uploaded <- sidebar$uploaded_session()
     req(length(uploaded) > 0L)
     session_bundle <- uploaded[[1L]]
-    restored <- tryCatch(
-      TraceR:::.tracer_restore_session_network(session_bundle[["data"]]),
-      error = function(error) error
-    )
-    if (is.null(restored)) {
-      show_messages("Unsupported session", "This session does not contain a TraceR network.", "warning")
+    plan <- TraceR:::.tracer_plan_session_restore(session_bundle)
+    if (!identical(plan$status, "ok")) {
+      show_messages(
+        if (identical(plan$status, "invalid")) "Invalid session network" else "Unsupported session",
+        plan$message,
+        if (identical(plan$status, "invalid")) "error" else "warning"
+      )
       return()
     }
-    if (inherits(restored, "error")) {
-      show_messages("Invalid session network", conditionMessage(restored), "error")
-      return()
-    }
-    session_inputs <- session_bundle[["inputs"]]
     request_replacement(
-      restored$network,
+      plan$network,
       source = "session",
-      notices = restored$validation$errors$message,
-      warnings = restored$validation$warnings$message,
-      inputs = if (is.null(session_inputs)) list() else session_inputs,
-      selected = restored$path
+      notices = plan$notices,
+      warnings = plan$warnings,
+      inputs = plan$inputs,
+      selected = plan$selected
     )
   })
 })

@@ -71,3 +71,61 @@ updateInput <- function(input, output, session, uploaded_inputs) {
   }
   list(network = network, path = path, validation = validate_tracer_network(network))
 }
+
+# Imports a ZIP network beneath a new capsule of the selected level.
+.tracer_import_zip_as_capsule <- function(network, path, capsule_id, archive_path) {
+  updated <- import_tracer_network_as_capsule(
+    network, path, capsule_id, tracer_network_from_zip(archive_path)
+  )
+  if (!identical(names(updated$data), names(network$data))) {
+    stop("Imported network optional column names must match the destination network.")
+  }
+  updated
+}
+
+# Plans replacing the selected level with an uploaded table JSON.
+.tracer_plan_level_import <- function(network, path, imported, public_key) {
+  upload <- .tracer_read_uploaded_table(imported, public_key)
+  validation <- validate_tracer_table(upload$table)
+  if (nrow(validation$errors) > 0L) {
+    stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
+  }
+  plan <- replace_tracer_network_level(network, path, upload$table)
+  list(
+    plan = plan,
+    replacement = list(
+      network = plan$network,
+      source = if (upload$signed) "signed_json" else "unsigned_json",
+      notices = c(
+        paste(length(plan$removed_ids), "existing elements will be removed."),
+        paste(nrow(plan$removed_edges), "affected edges will also be removed.")
+      ),
+      warnings = plan$warnings,
+      inputs = NULL,
+      selected_path = path
+    )
+  )
+}
+
+# Interprets an uploaded session bundle. `status` is "ok", "unsupported" or "invalid".
+.tracer_plan_session_restore <- function(session_bundle) {
+  restored <- tryCatch(
+    .tracer_restore_session_network(session_bundle[["data"]]),
+    error = function(error) error
+  )
+  if (is.null(restored)) {
+    return(list(status = "unsupported", message = "This session does not contain a TraceR network."))
+  }
+  if (inherits(restored, "error")) {
+    return(list(status = "invalid", message = conditionMessage(restored)))
+  }
+  inputs <- session_bundle[["inputs"]]
+  list(
+    status = "ok",
+    network = restored$network,
+    notices = restored$validation$errors$message,
+    warnings = restored$validation$warnings$message,
+    inputs = if (is.null(inputs)) list() else inputs,
+    selected = restored$path
+  )
+}
