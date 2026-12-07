@@ -4,7 +4,7 @@
 
 ## Updates
 - Network model:
-  - One canonical network table with absolute IDs (`Root.…`) replaces path-keyed child tables; `Root` is reserved and IDs are compared case- and Unicode-insensitively.
+  - One canonical network table with absolute IDs (`Root.…`) replaces path-keyed child tables (#42); `Root` is reserved and IDs are compared case- and Unicode-insensitively.
   - Added `replace_tracer_network_level()`, `rename_tracer_element()`, `remove_tracer_element()` and `tracer_network_delete_plan()`.
 - Capsules and navigation:
   - Sidebar capsule management (add, rename, collapse, delete) with confirmation dialogs; collapse and delete validate content and references first.

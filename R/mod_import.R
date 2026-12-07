@@ -26,13 +26,19 @@ mod_import_server <- function(
 ) {
   moduleServer(id, function(input, output, session) {
     pending_replacement <- reactiveVal(NULL)
-    inputs_to_restore <- reactiveVal(NULL)
+    restore_values <- reactiveVal(NULL)
+    restore_count <- reactiveVal(0L)
+    # A counter makes identical consecutive session inputs still trigger a restore
+    inputs_to_restore <- reactive({
+      restore_count()
+      restore_values()
+    })
 
     apply_replacement <- function(replacement) {
       install(replacement$network, .tracer_replacement_path(replacement))
       if (!is.null(replacement$inputs)) {
-        inputs_to_restore(NULL)
-        inputs_to_restore(replacement$inputs)
+        restore_values(replacement$inputs)
+        restore_count(restore_count() + 1L)
       }
       summary <- .tracer_replacement_summary(replacement)
       if (!is.null(summary)) .tracer_show_messages("Import complete", summary$messages, summary$type)
