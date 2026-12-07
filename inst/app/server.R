@@ -428,6 +428,10 @@ shinyServer(function(input, output, session) {
     imported <- uploaded[[1L]]
     tryCatch({
       upload <- TraceR:::.tracer_read_uploaded_table(imported, public_key)
+      validation <- validate_tracer_table(upload$table)
+      if (nrow(validation$errors) > 0L) {
+        stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
+      }
       replacement <- replace_tracer_network_level(working_network(), selected_path(), upload$table)
       pending_replacement(list(
         network = replacement$network,
