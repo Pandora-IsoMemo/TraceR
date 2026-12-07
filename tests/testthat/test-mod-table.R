@@ -93,3 +93,33 @@ test_that("optional column renaming updates the shared canonical schema", {
     }
   )
 })
+
+test_that("optional columns named after editor fields remain editable metadata", {
+  data <- createExampleTracerNetwork()$data
+  optional_columns <- match(paste0("Optional ", 1:5), names(data))
+  names(data)[optional_columns] <- c("Local ID", "Path", ".tracer_row", "Optional 4", "Optional 5")
+  working <- shiny::reactiveVal(new_tracer_network(data))
+  original_id <- data$ID[[1L]]
+
+  shiny::testServer(
+    mod_table_server,
+    args = list(
+      current_network = working,
+      selected_path = shiny::reactive("Root")
+    ),
+    {
+      session$setInputs(table_cell_edit = list(row = 1L, col = 8L, value = "Local ID metadata"))
+      session$flushReact()
+      session$setInputs(table_cell_edit = list(row = 1L, col = 9L, value = "Path metadata"))
+      session$flushReact()
+      session$setInputs(table_cell_edit = list(row = 1L, col = 10L, value = "Row metadata"))
+      session$flushReact()
+
+      row <- match(original_id, working()$data$ID)
+      expect_false(is.na(row))
+      expect_identical(working()$data$`Local ID`[[row]], "Local ID metadata")
+      expect_identical(working()$data$Path[[row]], "Path metadata")
+      expect_identical(working()$data$.tracer_row[[row]], "Row metadata")
+    }
+  )
+})

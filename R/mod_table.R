@@ -64,22 +64,43 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     feedback <- reactiveVal(NULL)
     pending_add <- reactiveVal(FALSE)
     pending_delete <- reactiveVal(NULL)
+    table_render_version <- reactiveVal(0L)
+    last_table_schema <- reactiveVal(NULL)
     proxy <- DT::dataTableProxy("table", session = session)
 
     level_table <- reactive(get_tracer_table(current_network(), selected_path()))
 
+    view_column_keys <- reactive({
+      columns <- names(level_table()$data)
+      internal_names <- make.unique(
+        c(columns, c(".tracer_view_path", ".tracer_view_local_id", ".tracer_view_row")),
+        sep = "__"
+      )
+      offset <- length(columns)
+      list(
+        path = internal_names[[offset + 1L]],
+        local_id = internal_names[[offset + 2L]],
+        row = internal_names[[offset + 3L]]
+      )
+    })
+
     table_view <- reactive({
       path <- selected_path()
       data <- level_table()$data
+      keys <- view_column_keys()
       view <- data.frame(
-        Path = rep(paste0(path, "."), nrow(data)),
-        `Local ID` = vapply(data$ID, .tracer_network_local_id, character(1)),
+        stats::setNames(list(rep(paste0(path, "."), nrow(data))), keys$path),
+        stats::setNames(
+          list(vapply(data$ID, .tracer_network_local_id, character(1))),
+          keys$local_id
+        ),
         ID = data$ID,
         data[, setdiff(names(data), "ID"), drop = FALSE],
         check.names = FALSE,
         stringsAsFactors = FALSE
       )
-      view$.tracer_row <- .tracer_network_level_rows(current_network(), path)
+      names(view) <- c(keys$path, keys$local_id, "ID", setdiff(names(data), "ID"))
+      view[[keys$row]] <- .tracer_network_level_rows(current_network(), path)
       if (isTRUE(pending_add())) {
         blank <- as.data.frame(
           stats::setNames(rep(list(""), ncol(view) - 1L), names(view)[-ncol(view)]),
@@ -87,10 +108,17 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
           stringsAsFactors = FALSE
         )
         blank$ID <- ""
-        blank$.tracer_row <- NA_integer_
+        blank[[keys$row]] <- NA_integer_
         view <- rbind(view, blank)
       }
       view
+    })
+
+    view_column_labels <- reactive({
+      columns <- setdiff(names(level_table()$data), "ID")
+      columns[columns == "Path"] <- "Path (optional)"
+      columns[columns == "Local ID"] <- "Local ID (optional)"
+      c("Path", "Local ID", "ID", columns, ".tracer_row")
     })
 
     request_scroll <- function(action) {
@@ -103,10 +131,13 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     }
 
     output$table <- DT::renderDT({
-      view <- table_view()
+      table_render_version()
+      view <- isolate(table_view())
+      labels <- isolate(view_column_labels())
       copy_columns <- c(2L, if (ncol(view) > 5L) seq.int(3L, ncol(view) - 2L))
       DT::datatable(
         view,
+        colnames = labels,
         class = "display nowrap",
         rownames = FALSE,
         filter = "top",
@@ -166,6 +197,19 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       )
     }
 
+    observe({
+      table_view()
+      schema <- list(path = selected_path(), columns = names(level_table()$data))
+      previous_schema <- isolate(last_table_schema())
+      last_table_schema(schema)
+      if (is.null(previous_schema)) return()
+      if (!identical(previous_schema, schema)) {
+        table_render_version(isolate(table_render_version()) + 1L)
+      } else {
+        restore_view()
+      }
+    })
+
     observeEvent(input$table_cell_edit, {
       edit <- input$table_cell_edit
       view <- table_view()
@@ -173,16 +217,23 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       column <- edit$col + 1L
       if (row < 1L || row > nrow(view) || column < 1L || column > ncol(view)) return()
 
-      field <- names(view)[[column]]
-      if (field %in% c("Path", "ID", ".tracer_row")) {
+      local_id_column <- identical(column, 2L)
+      row_key_column <- ncol(view)
+      if (column %in% c(1L, 3L, row_key_column)) {
         feedback(list(type = "warning", text = "Edit the Local ID, not the read-only path."))
         restore_view()
         return()
       }
+      field <- if (column > 3L) {
+        setdiff(names(level_table()$data), "ID")[[column - 3L]]
+      } else {
+        NULL
+      }
 
-      row_key <- view$.tracer_row[[row]]
+      keys <- view_column_keys()
+      row_key <- view[[keys$row]][[row]]
       if (is.na(row_key)) {
-        if (!identical(field, "Local ID")) {
+        if (!local_id_column) {
           feedback(list(type = "warning", text = "Enter a Local ID before editing the new row."))
           restore_view()
           return()
@@ -218,7 +269,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
 
       network <- current_network()
       canonical_id <- view$ID[[row]]
-      if (identical(field, "Local ID")) {
+      if (local_id_column) {
         duplicate_id <- sum(
           !is.na(.tracer_network_data(network)$ID) &
             .tracer_id_key(.tracer_network_data(network)$ID) == .tracer_id_key(canonical_id)
@@ -278,22 +329,23 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     observeEvent(input$delete_row, {
       selected <- input$table_rows_selected
       view <- table_view()
+      row_key <- view_column_keys()$row
       if (length(selected) != 1L || selected < 1L || selected > nrow(view)) return()
       row <- selected[[1L]]
-      if (is.na(view$.tracer_row[[row]])) {
+      if (is.na(view[[row_key]][[row]])) {
         pending_add(FALSE)
         return()
       }
       network <- current_network()
       canonical_id <- view$ID[[row]]
-      type <- .tracer_network_data(network)$Type[[view$.tracer_row[[row]]]]
+      type <- .tracer_network_data(network)$Type[[view[[row_key]][[row]]]]
       if (identical(type, "capsule")) {
         feedback(list(type = "warning", text = "Delete capsules using the capsule controls."))
         return()
       }
       if (identical(type, "node")) {
         plan <- tracer_network_delete_plan(
-          network, canonical_id, row = view$.tracer_row[[row]]
+          network, canonical_id, row = view[[row_key]][[row]]
         )
         pending_delete(list(network = network, plan = plan))
         showModal(modalDialog(
@@ -313,7 +365,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
         return()
       }
       data <- .tracer_network_data(network)
-      current_network(new_tracer_network(data[-view$.tracer_row[[row]], , drop = FALSE]))
+      current_network(new_tracer_network(data[-view[[row_key]][[row]], , drop = FALSE]))
     })
 
     observeEvent(input$confirm_delete, {
