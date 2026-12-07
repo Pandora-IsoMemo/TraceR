@@ -524,6 +524,16 @@ tracer_network_from_zip <- function(
   tables <- tables[table_order]
   table_paths <- table_paths[table_order]
   canonical_paths <- canonical_paths[table_order]
+  for (index in seq_along(tables)) {
+    owners <- vapply(tables[[index]]$data$ID, .tracer_network_owner, character(1))
+    if (anyNA(owners) ||
+        any(.tracer_id_key(owners) != .tracer_id_key(canonical_paths[[index]]))) {
+      stop(sprintf(
+        "ZIP table '%s' contains IDs owned by a different hierarchy level.",
+        canonical_paths[[index]]
+      ), call. = FALSE)
+    }
+  }
   data <- do.call(rbind, lapply(tables, function(table) table$data))
   network <- new_tracer_network(data)
   validation <- validate_tracer_network(network)
