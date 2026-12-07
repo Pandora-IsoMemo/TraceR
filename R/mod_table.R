@@ -39,6 +39,14 @@ mod_table_ui <- function(id) {
       Shiny.addCustomMessageHandler('traceRScrollTable', function(message) {
         function scrollTable() {
           var output = document.getElementById(message.id);
+          if (output && message.clear && window.jQuery && jQuery.fn.dataTable) {
+            var tableNode = jQuery(output).find('table.dataTable').first();
+            if (tableNode.length && jQuery.fn.dataTable.isDataTable(tableNode[0])) {
+              var api = tableNode.DataTable();
+              api.search('').columns().search('').order([]).draw(false);
+              jQuery(output).find('.dataTables_filter input, tfoot input, thead input').val('');
+            }
+          }
           var body = output && output.querySelector('.dataTables_scrollBody');
           if (body) body.scrollTop = message.action === 'bottom' ? body.scrollHeight : 0;
         }
@@ -121,11 +129,11 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       c("Path", "Local ID", "ID", columns, ".tracer_row")
     })
 
-    request_scroll <- function(action) {
+    request_scroll <- function(action, clear = FALSE) {
       session$onFlushed(function() {
         session$sendCustomMessage(
           "traceRScrollTable",
-          list(id = session$ns("table"), action = action)
+          list(id = session$ns("table"), action = action, clear = clear)
         )
       }, once = TRUE)
     }
@@ -337,7 +345,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     observeEvent(input$add_row, {
       pending_add(TRUE)
       feedback(NULL)
-      request_scroll("bottom")
+      request_scroll("bottom", clear = TRUE)
     })
 
     observeEvent(input$delete_row, {

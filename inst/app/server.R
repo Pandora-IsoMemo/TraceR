@@ -278,9 +278,13 @@ shinyServer(function(input, output, session) {
     pending_navigation(path)
     showModal(modalDialog(
       title = "Unsaved changes",
-      tags$p("Save or Reset the working network before navigating."),
+      tags$p(
+        "Save or Reset the working network, or navigate and keep the unsaved edits ",
+        "(for example, to repair invalid content in another level)."
+      ),
       footer = tagList(
         actionButton("cancel_navigation", "Cancel"),
+        actionButton("keep_navigation", "Navigate, keep edits"),
         actionButton("discard_navigation", "Reset and navigate", class = "btn-warning"),
         actionButton("save_navigation", "Save and navigate", class = "btn-primary")
       ),
@@ -383,6 +387,17 @@ shinyServer(function(input, output, session) {
       select_path(path)
     } else {
       show_messages("Navigation cancelled", "The target capsule no longer exists after Reset.", "warning")
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$keep_navigation, {
+    path <- pending_navigation()
+    removeModal()
+    pending_navigation(NULL)
+    if (!is.null(path) && path %in% tracer_network_paths(working_network())) {
+      select_path(path)
+    } else {
+      show_messages("Navigation cancelled", "The target capsule no longer exists.", "warning")
     }
   }, ignoreInit = TRUE)
 
