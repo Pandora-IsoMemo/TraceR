@@ -670,6 +670,14 @@ collapse_tracer_capsule <- function(network, path) {
     return(fail("Select an existing non-root capsule to collapse."))
   }
   path <- data$ID[[matches]]
+  validation <- validate_tracer_network(network)
+  if (nrow(validation$errors) > 0L) {
+    return(fail(paste(
+      c("Cannot collapse a network with content errors:", validation$errors$message),
+      collapse = "\n"
+    )))
+  }
+
   parent <- .tracer_network_owner(path)
   parent_capsule <- .tracer_network_local_id(path)
   owner_paths <- vapply(data$ID, .tracer_network_owner, character(1))
@@ -678,6 +686,25 @@ collapse_tracer_capsule <- function(network, path) {
     .tracer_id_key(data$ID) != .tracer_id_key(path) &
       startsWith(.tracer_id_key(data$ID), paste0(.tracer_id_key(path), "."))
   )
+  subtree_edge_rows <- subtree_rows[
+    !is.na(data$Type[subtree_rows]) & data$Type[subtree_rows] == "edge"
+  ]
+  internal_prefix <- paste0(.tracer_id_key(path), ".")
+  for (row in subtree_edge_rows) {
+    for (field in c("From", "To")) {
+      reference <- data[[field]][[row]]
+      if (!startsWith(.tracer_id_key(reference), internal_prefix) ||
+          length(.tracer_network_find_id(network, reference)) == 1L) {
+        next
+      }
+      return(fail(paste0(
+        "Cannot collapse capsule because edge '", data$ID[[row]],
+        "' has an unresolved internal endpoint '", reference,
+        "' in field '", field, "'."
+      )))
+    }
+  }
+
   subtree_ids <- data$ID[subtree_rows]
   id_map <- stats::setNames(vapply(subtree_ids, function(old_id) {
     relative <- substring(old_id, nchar(path) + 2L)
@@ -725,6 +752,14 @@ collapse_tracer_capsule <- function(network, path) {
     error = identity
   )
   if (inherits(candidate, "error")) return(fail(conditionMessage(candidate)))
+  candidate_validation <- validate_tracer_network(candidate)
+  if (nrow(candidate_validation$errors) > 0L) {
+    return(fail(paste(
+      c("Cannot collapse capsule because the resulting network has content errors:",
+        candidate_validation$errors$message),
+      collapse = "\n"
+    )))
+  }
 
   report$summary <- list(
     promoted_nodes = sum(report$promoted_ids$type == "node"),

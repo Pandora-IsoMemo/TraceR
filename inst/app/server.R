@@ -228,15 +228,15 @@ shinyServer(function(input, output, session) {
     }
     warnings <- unique(c(warnings, validation$warnings$message))
     schema_changed <- !identical(
-      names(.tracer_network_data(network)),
-      names(.tracer_network_data(working_network()))
+      names(network$data),
+      names(working_network()$data)
     )
     if (schema_changed) {
       notices <- c(
         notices,
         paste0(
           "The network-wide optional columns will change to: ",
-          paste(setdiff(names(.tracer_network_data(network)), .tracer_table_required_columns),
+          paste(setdiff(names(network$data), TraceR:::.tracer_table_required_columns),
                 collapse = ", "),
           "."
         )
@@ -323,8 +323,8 @@ shinyServer(function(input, output, session) {
         sidebar$import_capsule_id(),
         imported
       )
-      current_schema <- names(.tracer_network_data(working_network()))
-      if (!identical(names(.tracer_network_data(updated)), current_schema)) {
+      current_schema <- names(working_network()$data)
+      if (!identical(names(updated$data), current_schema)) {
         stop("Imported network optional column names must match the destination network.")
       }
       working_network(updated)
@@ -413,7 +413,7 @@ shinyServer(function(input, output, session) {
       return()
     }
     new_id <- sidebar$rename_capsule_id()
-    new_path <- .tracer_network_join(.tracer_network_owner(path), .tracer_nfc(new_id))
+    new_path <- paste0(parent_capsule_path(path), ".", TraceR:::.tracer_nfc(new_id))
     tryCatch({
       updated <- rename_tracer_capsule(working_network(), path, new_id)
       current_feedback <- operation_feedback()
@@ -465,13 +465,15 @@ shinyServer(function(input, output, session) {
     parent <- parent_capsule_path(path)
     result <- tryCatch(collapse_tracer_capsule(working_network(), path), error = identity)
     if (inherits(result, "error")) {
-      result <- list(
-        success = FALSE, network = NULL,
-        issues = .tracer_network_issue(path, NA_integer_, "operation", conditionMessage(result)),
-        path = path, promoted_ids = .tracer_collapse_empty_report()$promoted_ids,
-        updated_paths = .tracer_collapse_empty_report()$updated_paths,
-        removed_edges = .tracer_collapse_empty_report()$removed_edges,
-        summary = .tracer_collapse_empty_report()$summary
+      result <- c(
+        list(
+          success = FALSE, network = NULL,
+          issues = TraceR:::.tracer_network_issue(
+            path, NA_integer_, "operation", conditionMessage(result)
+          ),
+          path = path
+        ),
+        TraceR:::.tracer_collapse_empty_report()
       )
     }
     if (isTRUE(result$success)) {

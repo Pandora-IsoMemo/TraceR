@@ -77,6 +77,48 @@ test_that("collapse is atomic when promoted IDs collide", {
   expect_true("Root.C1" %in% network$data$ID)
 })
 
+test_that("collapse rejects networks with content errors", {
+  network <- collapse_network_fixture()
+  network$data$From[network$data$ID == "Root.C1.E1"] <- ""
+
+  result <- collapse_tracer_capsule(network, "Root.C1")
+
+  expect_false(result$success)
+  expect_null(result$network)
+  expect_match(paste(result$issues$message, collapse = "\n"), "content errors")
+  expect_true("Root.C1" %in% network$data$ID)
+})
+
+test_that("collapse rejects unresolved endpoints inside the removed capsule", {
+  network <- collapse_network_fixture()
+  network$data$To[network$data$ID == "Root.C1.E1"] <- "Root.C1.Missing"
+
+  result <- collapse_tracer_capsule(network, "Root.C1")
+
+  expect_false(result$success)
+  expect_null(result$network)
+  expect_match(paste(result$issues$message, collapse = "\n"), "Root.C1.Missing")
+  expect_match(paste(result$issues$message, collapse = "\n"), "unresolved internal endpoint")
+  expect_true("Root.C1" %in% network$data$ID)
+})
+
+test_that("collapse checks unresolved endpoints in nested descendant edges", {
+  network <- collapse_network_fixture()
+  nested_edge <- network$data[1L, , drop = FALSE]
+  nested_edge[] <- ""
+  nested_edge$ID <- "Root.C1.C2.E1"
+  nested_edge$Type <- "edge"
+  nested_edge$From <- "Root.C1.C2.N3"
+  nested_edge$To <- "Root.C1.C2.Missing"
+  network$data <- rbind(network$data, nested_edge)
+
+  result <- collapse_tracer_capsule(network, "Root.C1")
+
+  expect_false(result$success)
+  expect_null(result$network)
+  expect_match(paste(result$issues$message, collapse = "\n"), "Root.C1.C2.Missing")
+})
+
 test_that("generated collapse IDs with underscores are accepted", {
   network <- collapse_network_fixture()
   result <- collapse_tracer_capsule(network, "Root.C1")
