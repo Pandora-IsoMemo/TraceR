@@ -259,6 +259,14 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
           stringsAsFactors = FALSE
         )
         row_data$ID <- .tracer_network_join(selected_path(), local_id)
+        if (length(.tracer_network_find_id(network, row_data$ID)) > 0L) {
+          feedback(list(
+            type = "warning",
+            text = paste0("ID '", row_data$ID, "' already exists.")
+          ))
+          restore_view()
+          return()
+        }
         updated <- tryCatch(new_tracer_network(rbind(data, row_data)), error = identity)
         if (inherits(updated, "error")) {
           feedback(list(type = "warning", text = conditionMessage(updated)))
