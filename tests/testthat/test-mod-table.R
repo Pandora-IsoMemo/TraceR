@@ -292,3 +292,22 @@ test_that("a staged edge move is refused when the network changed before confirm
     }
   )
 })
+
+test_that("a blank pending row does not follow navigation to another capsule", {
+  working <- shiny::reactiveVal(createExampleTracerNetwork())
+  path <- shiny::reactiveVal("Root")
+
+  shiny::testServer(
+    mod_table_server,
+    args = list(current_network = working, selected_path = path),
+    {
+      session$setInputs(add_row = 1L)
+      session$flushReact()
+      expect_true(anyNA(table_view()[[ncol(table_view())]]))
+
+      path("Root.C1")
+      session$flushReact()
+      expect_false(anyNA(table_view()[[ncol(table_view())]]))
+    }
+  )
+})

@@ -114,6 +114,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     pending_export <- reactiveVal(NULL)
     table_render_version <- reactiveVal(0L)
     last_table_schema <- reactiveVal(NULL)
+    last_draft_path <- reactiveVal(NULL)
     proxy <- DT::dataTableProxy("table", session = session)
 
     selected_path <- local({
@@ -282,13 +283,14 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       }
     })
 
+    # selected_path() also invalidates on network edits, so compare the value itself
     observeEvent(selected_path(), {
-      draft <- draft_row()
-      if (!is.null(draft) && !identical(draft$path, selected_path())) {
-        draft_row(NULL)
-        pending_add(FALSE)
-      }
-    }, ignoreInit = TRUE)
+      if (identical(selected_path(), isolate(last_draft_path()))) return()
+      last_draft_path(selected_path())
+      # A blank pending row has no draft yet, so it must be cleared on navigation
+      draft_row(NULL)
+      pending_add(FALSE)
+    })
 
     observeEvent(input$table_cell_edit, {
       edit <- input$table_cell_edit
