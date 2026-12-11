@@ -143,6 +143,13 @@
     reference <- data[[field]][[row]]
     if (is.na(reference) || .tracer_table_is_missing(reference)) next
     target_rows <- .tracer_network_find_id(network, reference)
+    if (length(target_rows) > 1L) {
+      errors <- .tracer_network_append_issue(
+        errors, edge_owner, row, field,
+        paste0("Edge '", data$ID[[row]], "' has ambiguous endpoint '", reference, "'.")
+      )
+      next
+    }
     if (length(target_rows) != 1L || is.na(target_rows)) next
     target_type <- data$Type[[target_rows]]
     if (is.na(target_type) || .tracer_table_is_missing(target_type)) next
