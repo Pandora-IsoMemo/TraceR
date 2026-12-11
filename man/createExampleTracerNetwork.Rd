@@ -12,7 +12,9 @@ A valid \code{tracer_network}.
 \description{
 Extends \code{\link[=createExampleTracerTable]{createExampleTracerTable()}} with a small workflow inside the
 Analyze data capsule (\code{C1}): summarize data, fit a model, and evaluate it.
-IDs and edge references use absolute hierarchical identifiers.
+It also contains a nested capsule (\code{C1.C2}) and edges crossing hierarchy
+levels in both directions, including parallel edges that aggregate in the
+root graph. IDs and edge references use absolute hierarchical identifiers.
 }
 \examples{
 network <- createExampleTracerNetwork()

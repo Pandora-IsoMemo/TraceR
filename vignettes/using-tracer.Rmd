@@ -41,6 +41,9 @@ The example has five ordinary nodes, one capsule named Analyze data, and five
 directed edges. It has no edge returning from Publish results to Research
 question. The Analyze data capsule (`Root.C1` in the sidebar tree) contains three
 steps: Summarize data, Fit model, and Evaluate model, connected by two edges.
+It also contains a nested capsule (`Root.C1.C2`) and several cross-level edges
+(into, out of, and two levels deep, plus aggregated and reverse-direction
+cases); the `Optional 5` column of each edge explains the case.
 Select `C1` in the tree to view its table or graph. If prompted, choose
 **Save and navigate** to retain the loaded example.
 

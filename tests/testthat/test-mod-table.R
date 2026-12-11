@@ -38,20 +38,20 @@ test_that("adding a row requires a local ID before a canonical record is added",
     {
       session$setInputs(add_row = 1L)
       session$flushReact()
-      expect_equal(nrow(working()$data), 16L)
+      expect_equal(nrow(working()$data), 24L)
 
-      session$setInputs(table_cell_edit = list(row = 12L, col = 3L, value = "Premature"))
+      session$setInputs(table_cell_edit = list(row = 17L, col = 3L, value = "Premature"))
       session$flushReact()
-      expect_equal(nrow(working()$data), 16L)
+      expect_equal(nrow(working()$data), 24L)
 
-      session$setInputs(table_cell_edit = list(row = 12L, col = 1L, value = "Draft"))
+      session$setInputs(table_cell_edit = list(row = 17L, col = 1L, value = "Draft"))
       session$flushReact()
-      expect_equal(nrow(working()$data), 16L)
+      expect_equal(nrow(working()$data), 24L)
 
-      session$setInputs(table_cell_edit = list(row = 12L, col = 4L, value = "node"))
+      session$setInputs(table_cell_edit = list(row = 17L, col = 4L, value = "node"))
       session$flushReact()
-      expect_equal(nrow(working()$data), 17L)
-      expect_identical(working()$data$ID[17], "Root.Draft")
+      expect_equal(nrow(working()$data), 25L)
+      expect_identical(working()$data$ID[25], "Root.Draft")
     }
   )
 })

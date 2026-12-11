@@ -26,9 +26,9 @@ test_that("a tracer_network contains one canonical table with absolute IDs", {
 
   expect_identical(names(network), "data")
   expect_true(all(startsWith(network$data$ID, "Root.")))
-  expect_identical(tracer_network_paths(network), c("Root", "Root.C1"))
-  expect_equal(nrow(get_tracer_table(network, "Root")$data), 11L)
-  expect_equal(nrow(get_tracer_table(network, "Root.C1")$data), 5L)
+  expect_identical(tracer_network_paths(network), c("Root", "Root.C1", "Root.C1.C2"))
+  expect_equal(nrow(get_tracer_table(network, "Root")$data), 16L)
+  expect_equal(nrow(get_tracer_table(network, "Root.C1")$data), 7L)
   expect_equal(nrow(validate_tracer_network(network)$errors), 0L)
 })
 
