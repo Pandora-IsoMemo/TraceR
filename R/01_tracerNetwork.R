@@ -153,7 +153,7 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
   }
   touches_scope <- from_keys %in% scope_keys | to_keys %in% scope_keys
   included_edges <- edge_rows[from_keys %in% element_keys & to_keys %in% element_keys]
-  excluded_rows <- edge_rows[touches_scope & !edge_rows %in% included_edges]
+  excluded_rows <- edge_rows[(touches_scope | in_subtree[edge_rows]) & !edge_rows %in% included_edges]
   rows <- c(selected_elements, included_edges)
   subnetwork <- data[sort(rows), , drop = FALSE]
 
