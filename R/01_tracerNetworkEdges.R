@@ -196,6 +196,16 @@
     }
     old_id <- data$ID[[row]]
     new_id <- .tracer_network_join(owner$owner, .tracer_network_local_id(old_id))
+    if (!.tracer_id_equal(old_id, new_id)) {
+      conflicts <- which(
+        seq_len(nrow(data)) != row &
+          !.tracer_table_is_missing(data$ID) &
+          .tracer_id_key(data$ID) == .tracer_id_key(new_id)
+      )
+      if (length(conflicts) > 0L) {
+        stop("The transformation would violate network-wide ID uniqueness.", call. = FALSE)
+      }
+    }
     data$ID[[row]] <- new_id
     if (!.tracer_id_equal(old_id, new_id)) {
       changes[nrow(changes) + 1L, ] <- list(old_id, new_id, data$From[[row]], data$To[[row]])
