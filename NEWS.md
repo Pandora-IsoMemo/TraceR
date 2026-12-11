@@ -3,7 +3,7 @@
 # TraceR 26.12.2
 
 ## Updates
-- Network edges:
+- Network edges (#42):
   - Cross-level edges are stored at the lowest common ancestor (LCA) of their endpoint levels; capsule-to-descendant edges are rejected.
   - Graphs project descendants onto their containing capsules and combine parallel projected edges with counts and underlying edge IDs.
 - Import and export:
