@@ -819,7 +819,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       list(
         request_id = request_id,
         data = imported,
-        capsule_id = input$table_import_capsule_id
+        capsule_id = isolate(input$table_import_capsule_id)
       )
     })
 
