@@ -44,10 +44,19 @@ mod_network_sidebar_ui <- function(id) {
 #' @param id Module ID
 #' @param private_key Deprecated; graph JSON downloads are provided by the sidebar
 #' @param public_key Deprecated; retained for compatibility
-#' @param current_table Reactive value containing the shared `tracer_table`
-#' @return Reactive DiagrammeR graph derived from `current_table`
+#' @param current_table Deprecated compatibility input containing a `tracer_table`
+#' @param current_network Reactive value containing the canonical `tracer_network`
+#' @param selected_path Reactive absolute path for the selected hierarchy level
+#' @return Reactive DiagrammeR graph derived from the network or compatibility table
 #' @export
-mod_network_server <- function(id, private_key = NULL, public_key = NULL, current_table = NULL) {
+mod_network_server <- function(
+  id,
+  private_key = NULL,
+  public_key = NULL,
+  current_table = NULL,
+  current_network = NULL,
+  selected_path = NULL
+) {
   if (!is.null(private_key) || !is.null(public_key)) {
     deprecate_warn(
       "26.11.1",
@@ -61,20 +70,37 @@ mod_network_server <- function(id, private_key = NULL, public_key = NULL, curren
   }
 
   moduleServer(id, function(input, output, session) {
-    if (is.null(current_table)) {
+    if (is.null(current_network) && is.null(current_table)) {
       current_table <- reactive(new_tracer_table())
     }
+    if (is.null(selected_path)) selected_path <- reactive(.tracer_network_root)
+
+    level_validation <- reactive({
+      if (!is.null(current_network)) {
+        validation <- validate_tracer_network(current_network())
+        path <- selected_path()
+        filter_level <- function(issues) {
+          issues[is.na(issues$path) |
+            .tracer_id_key(issues$path) == .tracer_id_key(path), , drop = FALSE]
+        }
+        return(list(errors = filter_level(validation$errors), warnings = filter_level(validation$warnings)))
+      }
+      validate_tracer_table(current_table())
+    })
 
     graph <- reactive({
-      table <- current_table()
-      validation <- validate_tracer_table(table)
+      validation <- level_validation()
       if (nrow(validation$errors) > 0L || nrow(validation$warnings) > 0L) {
         return(NULL)
       }
 
       label_format <- input$label_format
       if (is.null(label_format)) label_format <- .tracer_graph_default_label_format
-      graph_tables <- as.graph_tables(table, label_format = label_format)
+      graph_tables <- if (!is.null(current_network)) {
+        .tracer_graph_tables_for_network(current_network(), selected_path(), label_format)
+      } else {
+        as.graph_tables(current_table(), label_format = label_format)
+      }
       result <- DiagrammeR::create_graph(directed = TRUE) |>
         DiagrammeR::add_global_graph_attrs(attr = "layout", value = "dot", attr_type = "graph") |>
         DiagrammeR::add_global_graph_attrs(attr = "rankdir", value = "TB", attr_type = "graph") |>
@@ -86,7 +112,7 @@ mod_network_server <- function(id, private_key = NULL, public_key = NULL, curren
     })
 
     output$graph_status <- renderUI({
-      validation <- validate_tracer_table(current_table())
+      validation <- level_validation()
       issues <- c(validation$errors$message, validation$warnings$message)
       if (length(issues) == 0L) return(NULL)
 
@@ -117,6 +143,7 @@ mod_network_server <- function(id, private_key = NULL, public_key = NULL, curren
     })
 
     displayNodeId(input, output, outputId = "clickMessage", graph = graph)
+    initialize_edge_clicks(session$ns("flowchart_container"), session$ns("flowchart_edge_click"))
     initialize_graph_zooming(session$ns("flowchart_container"))
 
     graph

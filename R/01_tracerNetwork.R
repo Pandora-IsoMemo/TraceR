@@ -1,103 +1,3 @@
-.tracer_network_root <- "Root"
-
-.tracer_id_key <- function(x) {
-  stringi::stri_trans_casefold(stringi::stri_trans_nfc(enc2utf8(x)))
-}
-
-.tracer_nfc <- function(x) {
-  stringi::stri_trans_nfc(enc2utf8(x))
-}
-
-.tracer_network_valid_path <- function(path, allow_root = TRUE) {
-  if (!is.character(path) || length(path) != 1L || is.na(path)) return(FALSE)
-  if (identical(path, "") && allow_root) return(TRUE)
-  if (identical(path, .tracer_network_root)) return(allow_root)
-  if (!startsWith(path, paste0(.tracer_network_root, ".")) || endsWith(path, ".")) {
-    return(FALSE)
-  }
-  parts <- strsplit(path, ".", fixed = TRUE)[[1]]
-  identical(parts[[1L]], .tracer_network_root) &&
-    length(parts) > 1L &&
-    all(vapply(parts[-1L], function(part) {
-      is.null(.tracer_local_id_error(part)) &&
-        is.null(.tracer_capsule_id_error(part))
-    }, logical(1)))
-}
-
-.tracer_network_normalize_path <- function(path) {
-  if (identical(path, "")) .tracer_network_root else .tracer_nfc(path)
-}
-
-.tracer_absolute_id_error <- function(id) {
-  if (!is.character(id) || length(id) != 1L || is.na(id) ||
-      !startsWith(id, paste0(.tracer_network_root, ".")) || endsWith(id, ".")) {
-    return("Absolute IDs must start with 'Root.' and contain a local ID.")
-  }
-  components <- strsplit(id, ".", fixed = TRUE)[[1]]
-  if (!identical(components[[1L]], .tracer_network_root) || length(components) < 2L) {
-    return("Absolute IDs must start with the fixed 'Root.' prefix.")
-  }
-  for (component in components[-1L]) {
-    message <- .tracer_local_id_error(component)
-    if (!is.null(message)) return(message)
-  }
-  NULL
-}
-
-.tracer_network_owner <- function(id) {
-  if (!is.character(id) || length(id) != 1L || is.na(id) ||
-      !startsWith(id, paste0(.tracer_network_root, "."))) {
-    return(NA_character_)
-  }
-  last_dot <- max(gregexpr(".", id, fixed = TRUE)[[1L]])
-  if (last_dot <= nchar(.tracer_network_root)) {
-    return(.tracer_network_root)
-  }
-  substring(id, 1L, last_dot - 1L)
-}
-
-.tracer_network_local_id <- function(id) {
-  if (!is.character(id) || length(id) != 1L || is.na(id)) return(NA_character_)
-  substring(id, max(gregexpr(".", id, fixed = TRUE)[[1L]]) + 1L)
-}
-
-.tracer_network_join <- function(parent_path, local_id) {
-  parent_path <- .tracer_network_normalize_path(parent_path)
-  paste(parent_path, local_id, sep = ".")
-}
-
-.tracer_network_issue <- function(
-  path = character(),
-  row = integer(),
-  field = character(),
-  message = character()
-) {
-  data.frame(
-    path = as.character(path),
-    row = as.integer(row),
-    field = as.character(field),
-    message = as.character(message),
-    stringsAsFactors = FALSE
-  )
-}
-
-.tracer_network_append_issue <- function(issues, path, row, field, message) {
-  rbind(issues, .tracer_network_issue(path, row, field, message))
-}
-
-.tracer_network_issue_rows <- function(path, issues) {
-  if (nrow(issues) == 0L) {
-    return(.tracer_network_issue()[FALSE, , drop = FALSE])
-  }
-  data.frame(
-    path = rep(path, nrow(issues)),
-    row = issues$row,
-    field = issues$field,
-    message = issues$message,
-    stringsAsFactors = FALSE
-  )
-}
-
 .tracer_network_data <- function(network) {
   if (inherits(network$data, "tracer_table")) network$data$data else network$data
 }
@@ -118,82 +18,6 @@
   data$ID <- .tracer_nfc(data$ID)
   for (field in c("From", "To")) data[[field]] <- .tracer_nfc(data[[field]])
   structure(list(data = data), class = "tracer_network")
-}
-
-.tracer_network_structure_issues <- function(network) {
-  issues <- .tracer_network_issue()[FALSE, , drop = FALSE]
-  if (!inherits(network, "tracer_network")) {
-    return(.tracer_network_issue(NA_character_, NA_integer_, "class", "Object must inherit from 'tracer_network'."))
-  }
-  if (!is.list(network) || !identical(names(network), "data")) {
-    return(.tracer_network_issue(
-      NA_character_, NA_integer_, "structure",
-      "A tracer_network must contain only one canonical 'data' table."
-    ))
-  }
-  data <- .tracer_network_data(network)
-  table <- tryCatch(new_tracer_table(data), error = identity)
-  if (inherits(table, "error")) {
-    return(.tracer_network_issue(
-      NA_character_, NA_integer_, "structure", conditionMessage(table)
-    ))
-  }
-
-  ids <- data$ID
-  missing_ids <- which(.tracer_table_is_missing(ids))
-  for (row in missing_ids) {
-    issues <- .tracer_network_append_issue(
-      issues, .tracer_network_root, row, "ID",
-      "A canonical network record must have an absolute ID."
-    )
-  }
-  for (row in which(!.tracer_table_is_missing(ids))) {
-    id <- ids[[row]]
-    id_error <- .tracer_absolute_id_error(id)
-    if (!is.null(id_error)) {
-      issues <- .tracer_network_append_issue(issues, NA_character_, row, "ID", id_error)
-      next
-    }
-    owner <- .tracer_network_owner(id)
-    if (!identical(owner, .tracer_network_root)) {
-      owner_key <- .tracer_id_key(owner)
-      capsule_rows <- which(
-        !.tracer_table_is_missing(ids) &
-          .tracer_id_key(ids) == owner_key &
-          !is.na(data$Type) & data$Type == "capsule"
-      )
-      if (length(capsule_rows) != 1L) {
-        issues <- .tracer_network_append_issue(
-          issues, owner, row, "ID",
-          paste0("ID '", id, "' has no unique parent capsule '", owner, "'.")
-        )
-      } else if (!identical(owner, ids[[capsule_rows[[1L]]]])) {
-        issues <- .tracer_network_append_issue(
-          issues, owner, row, "ID",
-          paste0("ID '", id, "' must use the canonical capitalization of parent '",
-                 ids[[capsule_rows[[1L]]]], "'.")
-        )
-      }
-    }
-    if (!is.na(data$Type[[row]]) && data$Type[[row]] == "capsule") {
-      capsule_error <- .tracer_capsule_id_error(.tracer_network_local_id(id))
-      if (!is.null(capsule_error)) {
-        issues <- .tracer_network_append_issue(issues, owner, row, "ID", capsule_error)
-      }
-    }
-  }
-  issues
-}
-
-.tracer_network_find_id <- function(network, id) {
-  data <- .tracer_network_data(network)
-  if (!is.character(id) || length(id) != 1L || is.na(id)) return(NA_integer_)
-  which(!.tracer_table_is_missing(data$ID) &
-    .tracer_id_key(data$ID) == .tracer_id_key(id))
-}
-
-.tracer_network_relationship_issues <- function(network) {
-  .tracer_network_structure_issues(network)
 }
 
 #' The TraceR network class
@@ -222,50 +46,6 @@ new_tracer_network <- function(data = NULL) {
   issues <- .tracer_network_structure_issues(network)
   if (nrow(issues) > 0L) stop(paste(issues$message, collapse = " "), call. = FALSE)
   network
-}
-
-#' Validate a canonical TraceR network
-#'
-#' Checks the network-wide table, absolute IDs, hierarchy, uniqueness and edge
-#' references. Cross-level references are currently errors; unresolved
-#' references are warnings.
-#'
-#' @param network Object to validate.
-#' @return A list with `errors` and `warnings` data frames.
-#' @export
-validate_tracer_network <- function(network) {
-  empty <- .tracer_network_issue()[FALSE, , drop = FALSE]
-  errors <- .tracer_network_structure_issues(network)
-  if (nrow(errors) > 0L) return(list(errors = errors, warnings = empty))
-
-  data <- .tracer_network_data(network)
-  content <- .tracer_table_content_issues(data)
-  errors <- .tracer_network_issue_rows(.tracer_network_root, content$errors)
-  warnings <- .tracer_network_issue_rows(.tracer_network_root, content$warnings)
-  edge_rows <- which(!is.na(data$Type) & data$Type == "edge")
-  for (row in edge_rows) {
-    edge_owner <- .tracer_network_owner(data$ID[[row]])
-    for (field in c("From", "To")) {
-      reference <- data[[field]][[row]]
-      if (is.na(reference) || .tracer_table_is_missing(reference)) next
-      target_rows <- .tracer_network_find_id(network, reference)
-      if (length(target_rows) != 1L || is.na(target_rows)) next
-      target_type <- data$Type[[target_rows]]
-      if (is.na(target_type) || .tracer_table_is_missing(target_type)) next
-      if (target_type == "edge") {
-        errors <- .tracer_network_append_issue(
-          errors, edge_owner, row, field,
-          paste0("Edge '", data$ID[[row]], "' cannot reference another edge.")
-        )
-      } else if (!identical(.tracer_network_owner(data$ID[[target_rows]]), edge_owner)) {
-        errors <- .tracer_network_append_issue(
-          errors, edge_owner, row, field,
-          paste0("Cross-level reference '", reference, "' is not supported yet.")
-        )
-      }
-    }
-  }
-  list(errors = errors, warnings = warnings)
 }
 
 #' Retrieve a level-specific table projection
@@ -341,6 +121,88 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
   vapply(ids, .tracer_network_local_id, character(1), USE.NAMES = FALSE)
 }
 
+.tracer_network_subnetwork_plan <- function(network, path = .tracer_network_root) {
+  path <- .tracer_network_resolve_path(network, path)
+  validation <- validate_tracer_network(network)
+  if (nrow(validation$errors) > 0L) {
+    stop(
+      paste(c("Cannot export an invalid network:", validation$errors$message), collapse = "\n"),
+      call. = FALSE
+    )
+  }
+
+  data <- .tracer_network_data(network)
+  owners <- vapply(data$ID, .tracer_network_owner, character(1))
+  in_subtree <- if (identical(path, .tracer_network_root)) {
+    rep(TRUE, nrow(data))
+  } else {
+    .tracer_id_key(owners) == .tracer_id_key(path) |
+      startsWith(.tracer_id_key(owners), paste0(.tracer_id_key(path), "."))
+  }
+  if (!identical(path, .tracer_network_root)) {
+    in_subtree <- in_subtree & .tracer_id_key(data$ID) != .tracer_id_key(path)
+  }
+  selected_elements <- which(in_subtree & !is.na(data$Type) & data$Type %in% c("node", "capsule"))
+  element_keys <- .tracer_id_key(data$ID[selected_elements])
+  edge_rows <- which(!is.na(data$Type) & data$Type == "edge")
+  from_keys <- .tracer_id_key(data$From[edge_rows])
+  to_keys <- .tracer_id_key(data$To[edge_rows])
+  scope_keys <- element_keys
+  if (!identical(path, .tracer_network_root)) {
+    scope_keys <- c(scope_keys, .tracer_id_key(path))
+  }
+  touches_scope <- from_keys %in% scope_keys | to_keys %in% scope_keys
+  included_edges <- edge_rows[from_keys %in% element_keys & to_keys %in% element_keys]
+  excluded_rows <- edge_rows[(touches_scope | in_subtree[edge_rows]) & !edge_rows %in% included_edges]
+  rows <- c(selected_elements, included_edges)
+  subnetwork <- data[sort(rows), , drop = FALSE]
+
+  id_map <- stats::setNames(vapply(subnetwork$ID, function(id) {
+    if (identical(path, .tracer_network_root)) return(id)
+    paste0(.tracer_network_root, substring(id, nchar(path) + 1L))
+  }, character(1)), subnetwork$ID)
+  subnetwork <- .tracer_network_rewrite_map(subnetwork, id_map)
+  result <- new_tracer_network(subnetwork)
+  result_validation <- validate_tracer_network(result)
+  if (nrow(result_validation$errors) > 0L || nrow(result_validation$warnings) > 0L) {
+    stop(
+      paste(
+        c(
+          "The extracted subnetwork is not independently valid:",
+          result_validation$errors$message,
+          result_validation$warnings$message
+        ),
+        collapse = "\n"
+      ),
+      call. = FALSE
+    )
+  }
+
+  list(
+    network = result,
+    excluded_edges = data.frame(
+      id = data$ID[excluded_rows],
+      from = data$From[excluded_rows],
+      to = data$To[excluded_rows],
+      stringsAsFactors = FALSE
+    ),
+    source_path = path
+  )
+}
+
+.tracer_network_rebase <- function(network, destination_path) {
+  if (!.tracer_network_valid_path(destination_path)) {
+    stop("'destination_path' must be an absolute capsule path.", call. = FALSE)
+  }
+  data <- .tracer_network_data(network)
+  ids <- data$ID[!.tracer_table_is_missing(data$ID)]
+  id_map <- stats::setNames(
+    paste0(destination_path, substring(ids, nchar(.tracer_network_root) + 1L)),
+    ids
+  )
+  .tracer_network_from_data(.tracer_network_rewrite_map(data, id_map))
+}
+
 .tracer_network_replace <- function(network, data) {
   updated <- .tracer_network_from_data(data)
   issues <- .tracer_network_structure_issues(updated)
@@ -362,6 +224,41 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
     data[[field]] <- vapply(data[[field]], map_value, character(1), USE.NAMES = FALSE)
   }
   data
+}
+
+# Row-independent signatures let a candidate be compared with the network it was
+# derived from even when rows were removed or renumbered.
+.tracer_network_error_signatures <- function(network) {
+  errors <- validate_tracer_network(network)$errors
+  if (nrow(errors) == 0L) return(character())
+  data <- .tracer_network_data(network)
+  ids <- ifelse(
+    !is.na(errors$row) & errors$row >= 1L & errors$row <= nrow(data),
+    .tracer_id_key(data$ID[pmin(pmax(errors$row, 1L), nrow(data))]),
+    ""
+  )
+  messages <- gsub("rows? [0-9, and]+", "rows", errors$message, ignore.case = TRUE)
+  paste(ids, errors$field, messages, sep = "\r")
+}
+
+# With `baseline`, errors that already existed there are preserved so unrelated
+# problems do not block an edit; only newly introduced errors are rejected.
+.tracer_network_validate_transformation <- function(candidate, baseline = NULL) {
+  validation <- validate_tracer_network(candidate)
+  errors <- validation$errors
+  if (!is.null(baseline) && nrow(errors) > 0L) {
+    errors <- errors[
+      !.tracer_network_error_signatures(candidate) %in% .tracer_network_error_signatures(baseline),
+      , drop = FALSE
+    ]
+  }
+  if (nrow(errors) > 0L) {
+    stop(
+      paste(c("The resulting network is invalid:", unique(errors$message)), collapse = "\n"),
+      call. = FALSE
+    )
+  }
+  candidate
 }
 
 # `allow_existing_duplicates` lets a targeted row repair pass while the network
@@ -450,7 +347,10 @@ add_tracer_capsule <- function(network, parent_path, capsule_id) {
   )
   row$ID <- new_id
   row$Type <- "capsule"
-  .tracer_network_validate_mapping(network, .tracer_network_from_data(rbind(data, row)))
+  # The new ID was checked above, so only pre-existing duplicates can remain
+  .tracer_network_validate_mapping(
+    network, .tracer_network_from_data(rbind(data, row)), allow_existing_duplicates = TRUE
+  )
 }
 
 #' Rename a capsule and all descendant IDs
@@ -480,8 +380,16 @@ rename_tracer_capsule <- function(network, path, new_id) {
     suffix <- substring(data$ID[[index]], nchar(old_id) + 1L)
     paste0(new_id, suffix)
   }, character(1)), data$ID[map_ids])
+  unmapped_rows <- setdiff(seq_len(nrow(data)), map_ids)
+  if (any(.tracer_id_key(unname(id_map)) %in% .tracer_id_key(data$ID[unmapped_rows]))) {
+    stop("The transformation would violate network-wide ID uniqueness.", call. = FALSE)
+  }
   updated <- .tracer_network_rewrite_map(data, id_map)
-  .tracer_network_validate_mapping(network, .tracer_network_from_data(updated))
+  ownership <- .tracer_network_normalize_edge_owners(network, updated, id_map)
+  candidate <- .tracer_network_validate_mapping(
+    network, .tracer_network_from_data(ownership$data), allow_existing_duplicates = TRUE
+  )
+  .tracer_network_validate_transformation(candidate, baseline = network)
 }
 
 .tracer_network_delete_plan <- function(network, id, row = NULL) {
@@ -542,7 +450,8 @@ rename_tracer_capsule <- function(network, path, new_id) {
 remove_tracer_element <- function(network, id, row = NULL) {
   plan <- .tracer_network_delete_plan(network, id, row)
   data <- .tracer_network_data(network)
-  .tracer_network_from_data(data[-plan$remove_rows, , drop = FALSE])
+  candidate <- .tracer_network_from_data(data[-plan$remove_rows, , drop = FALSE])
+  .tracer_network_validate_transformation(candidate, baseline = network)
 }
 
 .tracer_network_source_owner <- function(data) {
@@ -662,6 +571,7 @@ remove_tracer_capsule <- function(network, path) {
   list(
     promoted_ids = data.frame(old_id = character(), new_id = character(), type = character()),
     updated_paths = data.frame(old_path = character(), new_path = character()),
+    updated_edges = .tracer_empty_edge_changes(),
     removed_edges = data.frame(id = character(), from = character(), to = character()),
     summary = list(promoted_nodes = 0L, promoted_internal_edges = 0L,
                    promoted_capsules = 0L, removed_edges = 0L)
@@ -760,11 +670,10 @@ collapse_tracer_capsule <- function(network, path) {
     )
   }
 
-  parent_edges <- which(!is.na(data$Type) & data$Type == "edge" &
-    vapply(data$ID, .tracer_network_owner, character(1)) == parent)
-  connected <- parent_edges[
-    .tracer_id_key(data$From[parent_edges]) == .tracer_id_key(path) |
-      .tracer_id_key(data$To[parent_edges]) == .tracer_id_key(path)
+  all_edges <- which(!is.na(data$Type) & data$Type == "edge")
+  connected <- all_edges[
+    .tracer_id_key(data$From[all_edges]) == .tracer_id_key(path) |
+      .tracer_id_key(data$To[all_edges]) == .tracer_id_key(path)
   ]
   report$removed_edges <- data.frame(
     id = data$ID[connected], from = data$From[connected], to = data$To[connected],
@@ -790,8 +699,16 @@ collapse_tracer_capsule <- function(network, path) {
     }
   }
   remaining <- .tracer_network_rewrite_map(remaining, id_map)
+  ownership <- tryCatch(
+    .tracer_network_normalize_edge_owners(network, remaining, id_map),
+    error = identity
+  )
+  if (inherits(ownership, "error")) return(fail(conditionMessage(ownership)))
+  remaining <- ownership$data
   candidate <- tryCatch(
-    .tracer_network_validate_mapping(network, .tracer_network_from_data(remaining)),
+    .tracer_network_validate_transformation(
+      .tracer_network_validate_mapping(network, .tracer_network_from_data(remaining))
+    ),
     error = identity
   )
   if (inherits(candidate, "error")) return(fail(conditionMessage(candidate)))
@@ -810,6 +727,7 @@ collapse_tracer_capsule <- function(network, path) {
     promoted_capsules = sum(report$promoted_ids$type == "capsule"),
     removed_edges = nrow(report$removed_edges)
   )
+  report$updated_edges <- .tracer_network_edge_id_changes(network, candidate, id_map)
   c(
     list(
       success = TRUE, network = candidate,
@@ -849,23 +767,6 @@ tracer_network_data_identical <- function(x, y) {
 #' @export
 tracer_network_delete_plan <- function(network, id, row = NULL) {
   .tracer_network_delete_plan(network, id, row)
-}
-
-.tracer_network_parent_path <- function(path) {
-  components <- strsplit(path, ".", fixed = TRUE)[[1]]
-  if (length(components) <= 2L) "Root" else paste(components[-length(components)], collapse = ".")
-}
-
-# Nearest existing ancestor of `path`, falling back to the root.
-.tracer_network_nearest_path <- function(path, paths) {
-  while (!path %in% paths && !identical(path, "Root")) {
-    path <- if (grepl(".", path, fixed = TRUE)) {
-      sub("\\.[^.]*$", "", path)
-    } else {
-      "Root"
-    }
-  }
-  path
 }
 
 .tracer_collapse_failure_result <- function(path, error) {

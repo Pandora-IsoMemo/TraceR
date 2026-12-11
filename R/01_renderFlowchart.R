@@ -21,6 +21,24 @@ renderFlowchart <- function(graph) {
   )
 }
 
+#' Report edge clicks to Shiny
+#'
+#' DiagrammeR only reports node clicks, so edge clicks are forwarded from the
+#' rendered SVG as `inputId`, holding the Graphviz edge title (for example
+#' `1->2`).
+#'
+#' @param outputId Graph container ID, including any Shiny module namespace
+#' @param inputId Namespaced Shiny input ID that receives the click
+#' @export
+initialize_edge_clicks <- function(outputId, inputId) {
+  selector <- jsonlite::toJSON(paste0("#", outputId, " .edge"), auto_unbox = TRUE)
+  input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
+  shinyjs::runjs(paste0('
+  $(document).off("click.tracerEdge", ', selector, ').on("click.tracerEdge", ', selector, ', function() {
+    Shiny.setInputValue(', input_id, ', {title: $(this).children("title").text()}, {priority: "event"});
+  });'))
+}
+
 #' Initialize panzoom
 #'
 #' @param outputId Graph output ID, including any Shiny module namespace

@@ -536,9 +536,9 @@ tracer_network_from_zip <- function(
   }
   data <- do.call(rbind, lapply(tables, function(table) table$data))
   network <- new_tracer_network(data)
-  validation <- validate_tracer_network(network)
-  if (nrow(validation$errors) > 0L) {
-    stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
+  repair_plan <- .tracer_network_import_repair_plan(network)
+  if (!repair_plan$ok) {
+    stop(paste(repair_plan$errors, collapse = "\n"), call. = FALSE)
   }
   expected_paths <- tracer_network_paths(network)
   if (!setequal(.tracer_id_key(canonical_paths), .tracer_id_key(expected_paths)) ||
@@ -562,9 +562,11 @@ import_tracer_network_as_capsule <- function(
   capsule_id,
   imported_network
 ) {
-  validation <- validate_tracer_network(imported_network)
-  if (nrow(validation$errors) > 0L) {
-    stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
+  repair_plan <- .tracer_network_import_repair_plan(imported_network)
+  if (!repair_plan$ok || nrow(repair_plan$removed_edges) > 0L) {
+    errors <- if (!repair_plan$ok) repair_plan$errors else
+      paste0("Imported network contains recoverable edge errors: ", repair_plan$removed_edges$id)
+    stop(paste(errors, collapse = "\n"), call. = FALSE)
   }
 
   parent_path <- .tracer_network_resolve_path(network, parent_path)
@@ -573,28 +575,15 @@ import_tracer_network_as_capsule <- function(
   if (!setequal(names(imported_data), destination_columns)) {
     stop("Imported network optional column names must match the destination network.", call. = FALSE)
   }
-  imported_data <- imported_data[, destination_columns, drop = FALSE]
+  imported_network <- .tracer_network_from_data(
+    imported_data[, destination_columns, drop = FALSE]
+  )
   updated <- add_tracer_capsule(network, parent_path, capsule_id)
   child_path <- .tracer_network_join(parent_path, .tracer_nfc(capsule_id))
-  edge_rows <- which(!is.na(imported_data$Type) & imported_data$Type == "edge")
-  source_ids <- unique(c(
-    imported_data$ID,
-    imported_data$From[edge_rows],
-    imported_data$To[edge_rows]
-  ))
-  source_ids <- source_ids[!.tracer_table_is_missing(source_ids)]
-  id_map <- stats::setNames(
-    paste0(child_path, substring(source_ids, nchar(.tracer_network_root) + 1L)),
-    source_ids
-  )
-  rebased <- .tracer_network_rewrite_map(imported_data, id_map)
+  rebased <- .tracer_network_rebase(imported_network, child_path)
   candidate <- .tracer_network_validate_mapping(
-    updated,
-    .tracer_network_from_data(rbind(.tracer_network_data(updated), rebased))
+    updated, .tracer_network_from_data(rbind(.tracer_network_data(updated), rebased$data)),
+    allow_existing_duplicates = TRUE
   )
-  # Pre-existing destination problems stay allowed; only newly introduced errors block the import.
-  previous <- validate_tracer_network(network)$errors$message
-  introduced <- setdiff(validate_tracer_network(candidate)$errors$message, previous)
-  if (length(introduced) > 0L) stop(paste(introduced, collapse = "\n"), call. = FALSE)
-  candidate
+  .tracer_network_validate_transformation(candidate, baseline = network)
 }

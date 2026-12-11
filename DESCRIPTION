@@ -1,7 +1,7 @@
 Package: TraceR
 Title: An app to create network-like representations
-Version: 26.12.1
-Date: 2026-12-07
+Version: 26.12.2
+Date: 2026-12-11
 Authors@R: c(
     person("Ricardo", "Fernandes", email = "ldv1452@gmail.com", role = c("aut")),
     person("Lukas", "Fuchs", email = "lukas.fuchs@inwt-statistics.de", role = c("aut")),

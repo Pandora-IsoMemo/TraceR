@@ -8,7 +8,9 @@ mod_network_server(
   id,
   private_key = NULL,
   public_key = NULL,
-  current_table = NULL
+  current_table = NULL,
+  current_network = NULL,
+  selected_path = NULL
 )
 }
 \arguments{
@@ -18,10 +20,14 @@ mod_network_server(
 
 \item{public_key}{Deprecated; retained for compatibility}
 
-\item{current_table}{Reactive value containing the shared \code{tracer_table}}
+\item{current_table}{Deprecated compatibility input containing a \code{tracer_table}}
+
+\item{current_network}{Reactive value containing the canonical \code{tracer_network}}
+
+\item{selected_path}{Reactive absolute path for the selected hierarchy level}
 }
 \value{
-Reactive DiagrammeR graph derived from \code{current_table}
+Reactive DiagrammeR graph derived from the network or compatibility table
 }
 \description{
 Network module server

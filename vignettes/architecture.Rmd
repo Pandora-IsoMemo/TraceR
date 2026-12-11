@@ -99,7 +99,7 @@ state without needing another Save.
 | Save | Complete network checkpointed if validation has no errors | Replaced |
 | Reset | Complete saved network restored | Unchanged |
 | Load Example / Load Empty / Import Network ZIP | Entire working hierarchy replaced after dirty confirmation when necessary | Unchanged |
-| Accepted table JSON import | Selected level and descendants replaced after confirmation | Unchanged |
+| Accepted table JSON import | Rebased subnetwork inserted under a new capsule at the selected level | Unchanged |
 | Accepted session import | Full working network and selected path restored after dirty confirmation; application inputs are restored | Unchanged |
 | Any download | Unchanged | Unchanged |
 
@@ -108,10 +108,11 @@ loads. It either applies a replacement immediately when clean or stores it in
 `pending_replacement` and opens confirmation. Cancel discards the pending
 request, not the current network. A session restores the complete working
 network, selected path, and application inputs; the existing checkpoint is
-unchanged. Table JSON import has a level-specific confirmation flow and rejects
-optional-column schema mismatches. It replaces that level and descendants.
-ZIP import reconstructs the full hierarchy, while Import-as-capsule inserts
-that hierarchy under a new capsule without replacing the current network.
+unchanged. Table JSON import inserts a rebased subnetwork under a new capsule
+at the selected level and rejects optional-column schema mismatches. Recoverable
+invalid edges require explicit removal confirmation. ZIP import reconstructs
+the full hierarchy, while Import-as-capsule inserts that hierarchy under a new
+capsule without replacing the current network.
 Reset has its own confirmation handler. Ordinary tab switching is not blocked.
 
 ## Table model and validation
@@ -133,8 +134,10 @@ unique across the network, and a Type of node, capsule, or edge. Local ID
 components reject dots, reserved `Root`, double underscores, leading/trailing
 underscores, whitespace at either end, and control characters. Capsule
 components also reject unsafe filesystem names. Edges use absolute IDs in
-`From` and `To`; edge-to-edge and existing cross-level references are errors.
-Unknown endpoints are warnings.
+`From` and `To`; edge-to-edge references are errors. An edge's owning level is
+the lowest common ancestor of the levels containing its actual endpoints, and
+its ID must use that owner path. Capsule-to-descendant edges are errors;
+unresolved endpoints remain warnings during editing.
 
 ```{r validation}
 table <- createExampleTracerTable()
@@ -160,9 +163,10 @@ canonical ID and row key are hidden implementation columns. Table edits map
 back to the selected level projection, while rename and deletion operations
 retain the canonical row index so duplicate IDs can be repaired unambiguously.
 Copy explicitly selects the canonical ID and data columns, excluding the two
-display columns and internal row key. Ordinary updates use `DT::replaceData()`;
-whole-table replacements request top scrolling through the Table module's
-`scroll_to_top()` helper.
+display columns and internal row key. CSV export maps the currently filtered
+and sorted DT rows back to canonical rows before applying CSV formula-safety.
+Ordinary updates use `DT::replaceData()`; whole-table replacements request top
+scrolling through the Table module's `scroll_to_top()` helper.
 
 The table module wraps the DataTools JSON import result as
 `list(request_id = counter, data = imported)`. Each nested Accept event registers
@@ -186,9 +190,13 @@ capsule boxes, and distinct colors. Missing node labels become empty strings;
 missing edge labels become a visually blank space to accommodate DiagrammeR's
 renderer. Never substitute an ID for a missing label.
 
-The Network module constructs a directed graph using dot and rankdir TB. It
-removes the widget for invalid data, reports issues, and renders again when the
-table is valid. `renderFlowchart()`, `initialize_graph_zooming()`, and
+The network graph projection keeps canonical endpoints unchanged and maps
+descendant endpoints to their containing capsule for the selected level. Edges
+with the same ordered projected endpoints are aggregated; reverse directions
+remain separate. Aggregate metadata retains the edge count and underlying edge
+IDs. The Network module constructs a directed graph using dot and rankdir TB.
+It removes the widget for invalid data, reports issues, and renders again when
+the table is valid. `renderFlowchart()`, `initialize_graph_zooming()`, and
 `displayNodeId()` remain active helpers. The zoom observer handles dynamically
 inserted SVGs; click feedback maps numeric graph IDs back to TraceR IDs.
 
@@ -207,8 +215,7 @@ to the parent, and retains the report in
 `operation_feedback`. The UI renders that shared feedback on both tabs, with a
 dismiss action and a 320px maximum-height scrolling area. A failed operation
 does not replace the working network. The parent and child tables must have
-matching optional-column names; order may differ. The app does not infer
-hierarchical edge references while collapsing.
+matching optional-column names; order may differ.
 
 The immediate child contents are promoted one level, with promoted IDs prefixed
 by the collapsed capsule's local ID and internal edge references rewritten.
@@ -216,8 +223,10 @@ All parent-level edges directly connected to the capsule are removed; no
 replacement edges are generated. This applies equally to empty, disconnected,
 branching, and cyclic internal networks. Nested capsules retain their contents
 and absolute IDs are updated, but they are not recursively collapsed. The
-capsule row and its metadata are removed. The report lists each removed edge
-and its original connection.
+capsule row and its metadata are removed. Edges whose endpoint levels change
+are re-owned at the resulting lowest common ancestor; edges whose endpoints
+cannot be retained under the mapped hierarchy block the transformation. The
+report lists each removed edge and its original connection.
 Inspect the focused `test-collapse-capsule.R` tests when changing these
 invariants.
 
@@ -235,10 +244,12 @@ entries, 100 MiB uncompressed total, 110 MiB archive size, 10 MiB per table,
 with validation errors.
 
 The app's **Import Network** action replaces the working hierarchy through the
-normal confirmation gate. **Import ZIP as capsule** uses
+normal confirmation gate. **Import ZIP as new capsule** uses
 `import_tracer_network_as_capsule()` to insert the imported root and descendants
-under a new capsule at the current path. Neither operation changes the saved
-checkpoint until Save.
+under a new capsule at the current path. Recoverable invalid edges (missing
+endpoints, capsule-to-descendant links, or incorrect edge ownership) are
+presented for explicit removal confirmation; other validation errors reject
+the import. Neither operation changes the saved checkpoint until Save.
 
 ## Table JSON format, version 1
 
@@ -270,10 +281,13 @@ stopifnot(is.na(restored$data[["Optional 1"]][1]), restored$data[["Optional 3"]]
 
 Legacy DiagrammeR graph JSON is not this format. The app rejects it rather than
 guessing a migration. Table JSON contains neither saved checkpoints nor root
-Shiny inputs, and represents one selected level only. In the app, IDs stay
-absolute and import replaces that level and all descendants after confirmation.
-Optional-column names must match the network schema; a mismatch is rejected.
-Use network ZIP to exchange the complete hierarchy.
+Shiny inputs. App export includes the selected level and descendants in one
+flattened subnetwork table, rebased to `Root`; edges are included only when
+both actual endpoints are included. Boundary edges are reported before export.
+Import inserts the subnetwork under a new capsule at the selected path, rebasing
+the content below that capsule. Recoverable invalid edges require explicit
+removal confirmation. Optional-column names must match the network schema; a
+mismatch is rejected. Use network ZIP to exchange the complete hierarchy.
 
 ## Experimental signature contract
 
@@ -414,8 +428,8 @@ Future features should preserve these rules:
 - Keep `working_network` authoritative; treat selected-level tables as editor
   projections and derive graphs instead of synchronizing graph copies.
 - Preserve incomplete editing states and the distinction between errors/warnings.
-- Route whole-network replacements and selected-level table replacements
-  through explicit confirmation.
+- Route whole-network replacements and selected-subnetwork edge repairs through
+  explicit confirmation.
 - Keep network-wide Save/Reset checkpoints independent from downloads/imports.
 - Keep capsule collapse atomic and retain its removed-edge report until
   dismissed or reset.
@@ -425,8 +439,8 @@ Future features should preserve these rules:
 - Keep signature bytes/versioning explicit; never reinterpret failed signed input.
 - Add authenticated identity metadata only through a deliberate new trust/format design.
 
-Cross-level edges, permanent storage, templates,
-multi-network linking, revision history, configurable appearance, and
+Permanent storage, templates, multi-network linking, revision history,
+configurable appearance, and
 authenticated authorship remain future work. The historical
 `inst/scripts/tasks.md` is a roadmap, not evidence that those features are
 implemented. No PEITHO import or AI integration is part of the current

@@ -26,12 +26,13 @@ mod_table_ui <- function(id) {
     uiOutput(ns("validation")),
     DT::DTOutput(ns("table")),
     tags$hr(),
-    tags$h4("Table JSON and CSV"),
+    tags$h4("Subnetwork JSON and current table"),
     fluidRow(
       column(
         3,
         uiOutput(ns("table_download_controls")),
-        DataTools::importUI(ns("table_import"), label = "Import JSON")
+        textInput(ns("table_import_capsule_id"), "New capsule ID for JSON import"),
+        DataTools::importUI(ns("table_import"), label = "Import subnetwork JSON as capsule")
       )
     ),
     tags$style(htmltools::HTML("#table-table .dataTables_scrollBody tbody td { height: 1.5em; }")),
@@ -80,6 +81,18 @@ mod_table_ui <- function(id) {
   )
 }
 
+.tracer_table_export_data <- function(network, path, canonical_rows) {
+  path <- .tracer_network_resolve_path(network, path)
+  level_rows <- .tracer_network_level_rows(network, path)
+  if (is.null(canonical_rows)) canonical_rows <- level_rows
+  if (!is.numeric(canonical_rows) || anyNA(canonical_rows) ||
+      any(canonical_rows != as.integer(canonical_rows)) ||
+      any(!canonical_rows %in% level_rows)) {
+    stop("Table export rows must identify records in the selected hierarchy level.", call. = FALSE)
+  }
+  .tracer_network_data(network)[as.integer(canonical_rows), , drop = FALSE]
+}
+
 #' Table module server
 #'
 #' The module edits a projection of the supplied canonical network. It does
@@ -95,9 +108,13 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
   moduleServer(id, function(input, output, session) {
     feedback <- reactiveVal(NULL)
     pending_add <- reactiveVal(FALSE)
+    draft_row <- reactiveVal(NULL)
     pending_delete <- reactiveVal(NULL)
+    pending_edge_operation <- reactiveVal(NULL)
+    pending_export <- reactiveVal(NULL)
     table_render_version <- reactiveVal(0L)
     last_table_schema <- reactiveVal(NULL)
+    last_draft_path <- reactiveVal(NULL)
     proxy <- DT::dataTableProxy("table", session = session)
 
     selected_path <- local({
@@ -143,7 +160,20 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
           check.names = FALSE,
           stringsAsFactors = FALSE
         )
-        blank$ID <- ""
+        draft <- draft_row()
+        draft_data <- if (is.null(draft)) NULL else draft$data
+        draft_id <- if (is.null(draft_data)) "" else draft_data$ID[[1L]]
+        blank$ID <- draft_id
+        blank[[keys$local_id]] <- if (is.null(draft_data) || .tracer_table_is_missing(draft_id)) {
+          ""
+        } else {
+          .tracer_network_local_id(draft_id)
+        }
+        if (!is.null(draft_data)) {
+          for (field in intersect(setdiff(names(draft_data), "ID"), names(blank))) {
+            blank[[field]] <- draft_data[[field]][[1L]]
+          }
+        }
         blank[[keys$row]] <- NA_integer_
         view <- rbind(view, blank)
       }
@@ -192,9 +222,10 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
           dom = "Bfrtip",
           buttons = list(list(
             extend = "copyHtml5",
-            text = "Copy canonical table",
+            text = "Copy current table",
             exportOptions = list(
               columns = copy_columns,
+              modifier = list(search = "applied", order = "applied", page = "all"),
               format = list(header = DT::JS(sprintf(
                 "function(data, column) { return %s[column]; }",
                 jsonlite::toJSON(unname(names(view)), auto_unbox = FALSE)
@@ -252,6 +283,15 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       }
     })
 
+    # selected_path() also invalidates on network edits, so compare the value itself
+    observeEvent(selected_path(), {
+      if (identical(selected_path(), isolate(last_draft_path()))) return()
+      last_draft_path(selected_path())
+      # A blank pending row has no draft yet, so it must be cleared on navigation
+      draft_row(NULL)
+      pending_add(FALSE)
+    })
+
     observeEvent(input$table_cell_edit, {
       edit <- input$table_cell_edit
       view <- table_view()
@@ -275,45 +315,109 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       keys <- view_column_keys()
       row_key <- view[[keys$row]][[row]]
       if (is.na(row_key)) {
-        if (!local_id_column) {
-          feedback(list(type = "warning", text = "Enter a Local ID before editing the new row."))
-          restore_view()
-          return()
-        }
-        local_id <- .tracer_nfc(edit$value)
-        local_error <- .tracer_local_id_error(local_id)
-        if (!is.null(local_error)) {
-          feedback(list(type = "warning", text = local_error))
-          restore_view()
-          return()
-        }
         network <- current_network()
-        data <- .tracer_network_data(network)
-        row_data <- as.data.frame(
-          stats::setNames(rep(list(""), ncol(data)), names(data)),
-          check.names = FALSE,
-          stringsAsFactors = FALSE
-        )
-        row_data$ID <- .tracer_network_join(selected_path(), local_id)
-        if (length(.tracer_network_find_id(network, row_data$ID)) > 0L) {
-          feedback(list(
-            type = "warning",
-            text = paste0("ID '", row_data$ID, "' already exists.")
-          ))
+        network_data <- .tracer_network_data(network)
+        draft <- draft_row()
+        row_data <- if (is.null(draft)) {
+          as.data.frame(
+            stats::setNames(rep(list(""), ncol(network_data)), names(network_data)),
+            check.names = FALSE,
+            stringsAsFactors = FALSE
+          )
+        } else {
+          draft$data
+        }
+
+        if (local_id_column) {
+          local_id <- .tracer_nfc(edit$value)
+          local_error <- .tracer_local_id_error(local_id)
+          if (!is.null(local_error)) {
+            feedback(list(type = "warning", text = local_error))
+            restore_view()
+            return()
+          }
+          row_data$ID <- .tracer_network_join(selected_path(), local_id)
+        } else {
+          if (.tracer_table_is_missing(row_data$ID[[1L]])) {
+            feedback(list(type = "warning", text = "Enter a Local ID before editing the new row."))
+            restore_view()
+            return()
+          }
+          row_data[[field]][[1L]] <- edit$value
+        }
+
+        local_id <- .tracer_network_local_id(row_data$ID[[1L]])
+        existing <- .tracer_network_find_id(network, row_data$ID[[1L]])
+        if (length(existing) > 0L) {
+          feedback(list(type = "warning", text = paste0("ID '", row_data$ID[[1L]], "' already exists.")))
           restore_view()
           return()
         }
-        updated <- tryCatch(new_tracer_network(rbind(data, row_data)), error = identity)
-        if (inherits(updated, "error")) {
-          feedback(list(type = "warning", text = conditionMessage(updated)))
-          restore_view()
+        draft_row(list(path = selected_path(), data = row_data))
+        type <- row_data$Type[[1L]]
+        if (identical(type, "edge")) {
+          if (.tracer_table_is_missing(row_data$From[[1L]]) ||
+              .tracer_table_is_missing(row_data$To[[1L]])) {
+            feedback(NULL)
+            return()
+          }
+          plan <- tryCatch(
+            .tracer_plan_edge_creation(
+              network, selected_path(), local_id,
+              row_data$From[[1L]], row_data$To[[1L]],
+              attributes = row_data[setdiff(names(row_data), "ID")]
+            ),
+            error = identity
+          )
+          if (inherits(plan, "error")) {
+            feedback(list(type = "warning", text = conditionMessage(plan)))
+            restore_view()
+            return()
+          }
+          if (isTRUE(plan$ownership_changed)) {
+            pending_edge_operation(list(
+              kind = "create", candidate = plan$network, snapshot = network,
+              path = selected_path(), old_id = row_data$ID[[1L]], new_id = plan$id,
+              old_owner = selected_path(), new_owner = plan$owner
+            ))
+            showModal(modalDialog(
+              title = "Create edge at another hierarchy level?",
+              tags$p(
+                "The edge ID will change from ", code(row_data$ID[[1L]]),
+                " to ", code(plan$id), " and will be listed at ", code(plan$owner), "."
+              ),
+              footer = tagList(
+                actionButton(session$ns("cancel_edge_operation"), "Cancel"),
+                actionButton(session$ns("confirm_edge_operation"), "Create edge")
+              ),
+              easyClose = FALSE
+            ))
+            return()
+          }
+          current_network(plan$network)
+          pending_add(FALSE)
+          draft_row(NULL)
+          feedback(NULL)
           return()
         }
-        current_network(updated)
-        pending_add(FALSE)
-        feedback(if (grepl("_", local_id, fixed = TRUE)) {
-          list(type = "warning", text = "A single underscore is allowed and is also used in IDs generated by capsule collapsing.")
-        } else NULL)
+
+        if (!.tracer_table_is_missing(type)) {
+          updated <- tryCatch(
+            new_tracer_network(rbind(network_data, row_data)),
+            error = identity
+          )
+          if (inherits(updated, "error")) {
+            feedback(list(type = "warning", text = conditionMessage(updated)))
+            restore_view()
+            return()
+          }
+          current_network(updated)
+          pending_add(FALSE)
+          draft_row(NULL)
+          feedback(NULL)
+          return()
+        }
+        feedback(NULL)
         return()
       }
 
@@ -356,6 +460,43 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
 
       table <- level_table()
       level_row <- match(row_key, .tracer_network_level_rows(network, selected_path()))
+      if (identical(.tracer_network_data(network)$Type[[row_key]], "edge") &&
+          field %in% c("From", "To")) {
+        from <- if (identical(field, "From")) edit$value else table$data$From[[level_row]]
+        to <- if (identical(field, "To")) edit$value else table$data$To[[level_row]]
+        plan <- tryCatch(
+          .tracer_plan_edge_update(network, row_key, from, to),
+          error = identity
+        )
+        if (inherits(plan, "error")) {
+          feedback(list(type = "warning", text = conditionMessage(plan)))
+          restore_view()
+          return()
+        }
+        if (isTRUE(plan$ownership_changed)) {
+          pending_edge_operation(list(
+            kind = "edit", candidate = plan$network, snapshot = network,
+            path = selected_path(), old_id = plan$old_id, new_id = plan$id,
+            old_owner = plan$old_owner, new_owner = plan$owner
+          ))
+          showModal(modalDialog(
+            title = "Move edge to another hierarchy level?",
+            tags$p(
+              "The edge ID will change from ", code(plan$old_id),
+              " to ", code(plan$id), " and it will be listed at ", code(plan$owner), "."
+            ),
+            footer = tagList(
+              actionButton(session$ns("cancel_edge_operation"), "Cancel"),
+              actionButton(session$ns("confirm_edge_operation"), "Move edge")
+            ),
+            easyClose = FALSE
+          ))
+          return()
+        }
+        current_network(plan$network)
+        feedback(NULL)
+        return()
+      }
       table$data[[field]][[level_row]] <- edit$value
       updated <- tryCatch(
         set_tracer_table(network, selected_path(), new_tracer_table(table$data)),
@@ -372,9 +513,45 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
 
     observeEvent(input$add_row, {
       pending_add(TRUE)
+      draft_row(NULL)
       feedback(NULL)
       request_scroll("bottom", clear = TRUE, rows = nrow(table_view()))
     })
+
+    observeEvent(input$confirm_edge_operation, {
+      pending <- .tracer_take_pending(pending_edge_operation)
+      if (is.null(pending)) return()
+      if (!tracer_network_data_identical(current_network(), pending$snapshot) ||
+          !identical(selected_path(), pending$path)) {
+        if (identical(pending$kind, "create")) {
+          pending_add(FALSE)
+          draft_row(NULL)
+        }
+        feedback(list(type = "warning", text = "The network changed. Review the edge operation again."))
+        restore_view()
+        return()
+      }
+      current_network(pending$candidate)
+      if (identical(pending$kind, "create")) {
+        pending_add(FALSE)
+        draft_row(NULL)
+      }
+      feedback(list(
+        type = "info",
+        text = paste0("Edge ", pending$new_id, " is now listed at ", pending$new_owner, ".")
+      ))
+      restore_view()
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$cancel_edge_operation, {
+      pending <- .tracer_take_pending(pending_edge_operation)
+      if (!is.null(pending) && identical(pending$kind, "create")) {
+        pending_add(FALSE)
+        draft_row(NULL)
+      }
+      feedback(NULL)
+      restore_view()
+    }, ignoreInit = TRUE)
 
     observeEvent(input$delete_row, {
       selected <- input$table_rows_selected
@@ -384,6 +561,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       row <- selected[[1L]]
       if (is.na(view[[row_key]][[row]])) {
         pending_add(FALSE)
+        draft_row(NULL)
         return()
       }
       network <- current_network()
@@ -404,7 +582,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
           tags$ul(lapply(plan$deleted_ids, tags$li)),
           tags$p(paste(nrow(plan$removed_edges), "affected edges will also be removed:")),
           if (nrow(plan$removed_edges) > 0L) {
-            tags$ul(lapply(plan$removed_edges$id, tags$li))
+            .tracer_report_table(plan$removed_edges, c(id = "Edge ID", from = "From", to = "To"))
           },
           footer = tagList(
             actionButton(session$ns("cancel_delete"), "Cancel"),
@@ -419,9 +597,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     })
 
     observeEvent(input$confirm_delete, {
-      removeModal()
-      pending <- pending_delete()
-      pending_delete(NULL)
+      pending <- .tracer_take_pending(pending_delete)
       if (is.null(pending)) return()
       if (!identical(current_network(), pending$network)) {
         showNotification("The network changed. Review the deletion again.", type = "warning")
@@ -434,8 +610,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     }, ignoreInit = TRUE)
 
     observeEvent(input$cancel_delete, {
-      pending_delete(NULL)
-      removeModal()
+      .tracer_take_pending(pending_delete)
     }, ignoreInit = TRUE)
 
     observeEvent(input$rename_optional_column, {
@@ -456,73 +631,186 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
         return()
       }
       names(data)[match(old_name, names(data))] <- new_name
+      # Keep an in-progress draft row aligned with the renamed schema
+      draft <- draft_row()
+      if (!is.null(draft) && old_name %in% names(draft$data)) {
+        names(draft$data)[match(old_name, names(draft$data))] <- new_name
+        draft_row(draft)
+      }
       current_network(new_tracer_network(data))
       feedback(NULL)
     })
 
     output$table_download_controls <- renderUI({
-      buttons <- list(
-        downloadButton(session$ns("download_table"), "Download JSON", style = "width: 100%;"),
-        tags$br(), tags$br(),
-        downloadButton(session$ns("download_csv"), "Download CSV", style = "width: 100%;")
+      plan <- tryCatch(
+        .tracer_network_subnetwork_plan(current_network(), selected_path()),
+        error = identity
       )
-      if (!is.null(private_key)) {
-        buttons <- c(buttons, list(
-          tags$br(), tags$br(),
-          downloadButton(session$ns("download_signed_table"), "Download Signed JSON", style = "width: 100%;")
+      if (inherits(plan, "error")) {
+        return(tagList(
+          tags$div(class = "alert alert-danger", conditionMessage(plan)),
+          downloadButton(session$ns("download_csv"), "Download Table (CSV)", style = "width: 100%;")
         ))
       }
-      tagList(buttons)
+      json_controls <- if (nrow(plan$excluded_edges) > 0L) {
+        list(actionButton(
+          session$ns("prepare_subnetwork_export"),
+          "Download Subnetwork (JSON)",
+          width = "100%"
+        ))
+      } else {
+        list(downloadButton(
+          session$ns("download_subnetwork"),
+          "Download Subnetwork (JSON)",
+          style = "width: 100%;"
+        ))
+      }
+      controls <- c(
+        json_controls,
+        list(tags$br(), tags$br()),
+        if (nrow(plan$excluded_edges) == 0L && !is.null(private_key)) {
+          list(downloadButton(
+            session$ns("download_signed_subnetwork"),
+            "Download Signed Subnetwork JSON",
+            style = "width: 100%;"
+          ))
+        },
+        list(
+          downloadButton(session$ns("download_csv"), "Download Table (CSV)", style = "width: 100%;")
+        )
+      )
+      tagList(controls)
     })
 
-    export_table <- function() {
-      network <- current_network()
-      table <- get_tracer_table(network, selected_path())
-      rows <- .tracer_network_level_rows(network, selected_path())
-      validation <- validate_tracer_network(network)
-      validation <- lapply(validation, function(issues) {
-        issues[is.na(issues$row) | issues$row %in% rows, , drop = FALSE]
-      })
-      if (nrow(validation$errors) > 0L) {
-        showNotification(
-          paste(c("Cannot export an invalid network table:", validation$errors$message), collapse = "\n"),
-          type = "error", duration = NULL
-        )
-        stop("Network table has validation errors.", call. = FALSE)
+    # The download must start before the modal is hidden
+    close_modal_js <- "setTimeout(function() { $('#shiny-modal').modal('hide'); }, 300);"
+
+    observeEvent(input$prepare_subnetwork_export, {
+      plan <- tryCatch(
+        .tracer_network_subnetwork_plan(current_network(), selected_path()),
+        error = identity
+      )
+      if (inherits(plan, "error")) {
+        feedback(list(type = "danger", text = conditionMessage(plan)))
+        return()
       }
-      if (nrow(validation$warnings) > 0L) {
-        showNotification(
-          paste(c("Unresolved edge references:", validation$warnings$message), collapse = "\n"),
-          type = "warning", duration = NULL
-        )
+      if (nrow(plan$excluded_edges) == 0L) return()
+      pending_export(list(
+        plan = plan,
+        network = current_network(),
+        path = selected_path()
+      ))
+      excluded <- plan$excluded_edges
+      showModal(modalDialog(
+        title = "Export a self-contained subnetwork?",
+        tags$p(
+          "The JSON will contain this hierarchy level and its descendants. ",
+          "The following external connections will not be included:"
+        ),
+        tags$table(
+          class = "table table-condensed table-striped",
+          tags$thead(tags$tr(
+            tags$th("Edge ID"), tags$th("From"), tags$th("To")
+          )),
+          tags$tbody(lapply(seq_len(nrow(excluded)), function(row) {
+            tags$tr(
+              tags$td(excluded$id[[row]]),
+              tags$td(excluded$from[[row]]),
+              tags$td(excluded$to[[row]])
+            )
+          }))
+        ),
+        tags$p("The working network will not be changed."),
+        footer = tagList(
+          actionButton(session$ns("cancel_subnetwork_export"), "Cancel"),
+          downloadButton(
+            session$ns("download_subnetwork_confirm"), "Confirm and download",
+            onclick = close_modal_js
+          ),
+          if (!is.null(private_key)) downloadButton(
+            session$ns("download_signed_subnetwork_confirm"),
+            "Confirm and download signed JSON",
+            onclick = close_modal_js
+          )
+        ),
+        easyClose = FALSE
+      ))
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$cancel_subnetwork_export, {
+      pending_export(NULL)
+      removeModal()
+    }, ignoreInit = TRUE)
+
+    subnetwork_export <- function(signed = FALSE, confirmed = FALSE, file) {
+      pending <- pending_export()
+      if (isTRUE(confirmed)) {
+        if (is.null(pending) ||
+            !tracer_network_data_identical(current_network(), pending$network) ||
+            !identical(selected_path(), pending$path)) {
+          showNotification("The network changed. Prepare the subnetwork export again.", type = "warning")
+          stop("The network changed after export confirmation.", call. = FALSE)
+        }
+        plan <- pending$plan
+      } else {
+        plan <- .tracer_network_subnetwork_plan(current_network(), selected_path())
+        if (nrow(plan$excluded_edges) > 0L) {
+          showNotification("Confirm the excluded connections before downloading this subnetwork.", type = "warning")
+          stop("Subnetwork export requires confirmation.", call. = FALSE)
+        }
       }
-      table
+      table <- new_tracer_table(plan$network$data)
+      payload <- if (isTRUE(signed)) {
+        tracer_table_to_signed_json(table, private_key)
+      } else {
+        tracer_table_to_json(table)
+      }
+      writeBin(charToRaw(enc2utf8(payload)), file)
     }
 
-    output$download_table <- downloadHandler(
-      filename = function() "data.json",
-      content = function(file) {
-        writeBin(charToRaw(enc2utf8(tracer_table_to_json(export_table()))), file)
-      }
+    output$download_subnetwork <- downloadHandler(
+      filename = function() "subnetwork.json",
+      content = function(file) subnetwork_export(file = file)
     )
-    output$download_signed_table <- downloadHandler(
-      filename = function() "data-signed.json",
-      content = function(file) {
-        writeBin(charToRaw(enc2utf8(
-          tracer_table_to_signed_json(export_table(), private_key)
-        )), file)
-      }
+    output$download_subnetwork_confirm <- downloadHandler(
+      filename = function() "subnetwork.json",
+      content = function(file) subnetwork_export(confirmed = TRUE, file = file)
+    )
+    output$download_signed_subnetwork <- downloadHandler(
+      filename = function() "subnetwork-signed.json",
+      content = function(file) subnetwork_export(signed = TRUE, file = file)
+    )
+    output$download_signed_subnetwork_confirm <- downloadHandler(
+      filename = function() "subnetwork-signed.json",
+      content = function(file) subnetwork_export(signed = TRUE, confirmed = TRUE, file = file)
     )
     output$download_csv <- downloadHandler(
-      filename = function() "data.csv",
+      filename = function() "table.csv",
       content = function(file) {
-        utils::write.csv(.tracer_table_csv_safe(export_table()$data), file, row.names = FALSE, na = "", fileEncoding = "UTF-8")
+        view <- table_view()
+        keys <- view_column_keys()
+        rows <- input$table_rows_all
+        if (is.null(rows)) rows <- seq_len(nrow(view))
+        rows <- as.integer(rows)
+        rows <- rows[!is.na(rows) & rows >= 1L & rows <= nrow(view)]
+        canonical_rows <- view[[keys$row]][rows]
+        canonical_rows <- canonical_rows[!is.na(canonical_rows)]
+        export_data <- .tracer_table_export_data(
+          current_network(), selected_path(), canonical_rows
+        )
+        utils::write.csv(
+          .tracer_table_csv_safe(export_data),
+          file,
+          row.names = FALSE,
+          na = "",
+          fileEncoding = "UTF-8"
+        )
       }
     )
 
     imported_table_json <- DataTools::importServer(
       "table_import",
-      title = "Import Network Table",
+      title = "Import Subnetwork JSON as Capsule",
       importType = "list",
       defaultSource = "file",
       ckanFileTypes = "json",
@@ -539,7 +827,11 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       req(request_id > 0L)
       imported <- isolate(imported_table_json())
       req(length(imported) > 0L)
-      list(request_id = request_id, data = imported)
+      list(
+        request_id = request_id,
+        data = imported,
+        capsule_id = isolate(input$table_import_capsule_id)
+      )
     })
 
     list(

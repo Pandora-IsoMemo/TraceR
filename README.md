@@ -33,12 +33,11 @@ From a development checkout, use `devtools::load_all()` followed by
 
 Validation feedback preserves incomplete edits. IDs must be unique across the
 network without regard to case, Type must be `node`, `edge`, or `capsule`, and
-edge endpoints use absolute IDs. References to an existing element at another
-level are errors; unresolved references are warnings. Errors block Save and
-table JSON exchange. Unresolved references permit Save and JSON exchange but
-prevent graph rendering until resolved. Capsule collapsing performs additional
-preflight checks and reports blocking issues without partially changing the
-network.
+edge endpoints use absolute IDs. An edge belongs to the lowest common ancestor (LCA) of its endpoints' containing levels; links between a capsule and one of its descendants are not allowed. Unresolved references are warnings while editing.
+Errors block Save and table JSON exchange; unresolved references prevent graph
+rendering. Imports can offer to remove invalid edges for confirmation before
+applying the imported data. Capsule collapsing performs additional preflight
+checks and reports blocking issues without partially changing the network.
 
 ## Save and Exchange Data
 
@@ -51,26 +50,29 @@ Closing or restarting the Shiny session loses its checkpoint.
 | Option | What it retains |
 |--------|-----------------|
 | Network ZIP (`network.zip`) | The complete working network, including all capsule tables and hierarchy. |
-| Unsigned table download (`data.json`) | The currently selected level, including unsaved edits; IDs and edge references remain absolute. |
-| Signed table download (`data-signed.json`) | The same selected-level payload plus an experimental RSA-SHA256 signature. |
+| Unsigned table download (`data.json`) | The selected level and its descendants, including unsaved edits; included IDs are rebased to `Root`. Edges crossing the export boundary are omitted after confirmation. |
+| Signed table download (`data-signed.json`) | The same subnetwork payload plus an experimental RSA-SHA256 signature. |
 | Download Session (`.tracer`) | The complete working network, selected capsule path, and application inputs in an unsigned DataTools bundle; it does not include the saved checkpoint. |
 
 The Network ZIP controls are in the sidebar. **Import Network** replaces the
-working hierarchy after confirmation when necessary; **Import ZIP as capsule**
+working hierarchy after confirmation when necessary; **Import ZIP as new capsule**
 adds an imported hierarchy beneath a new capsule at the selected level.
 
-The table download is labeled **Download** when no private key is loaded, or
+The table JSON download is labeled **Download** when no private key is loaded, or
 **Download JSON** alongside **Download Signed JSON** when a key is available.
 Table **Import** and **Import Session** are separate actions. Table JSON imports
-replace the selected level and its descendants after confirmation. Optional
-column names must match the network schema; mismatches are rejected so the JSON
-can be corrected before retrying. Session imports restore the full working
-hierarchy and application inputs. The saved checkpoint is unchanged. Legacy
-graph JSON and graph-only sessions are unsupported.
+insert the rebased subnetwork as a new capsule beneath the selected level;
+existing network data is preserved. The new capsule ID is supplied in the table
+import controls. Optional column names must match the network schema; mismatches
+are rejected so the JSON can be corrected before retrying. Invalid imported
+edges are listed and removed only after confirmation. Session imports restore
+the full working hierarchy and application inputs. The saved checkpoint is
+unchanged. Legacy graph JSON and graph-only sessions are unsupported.
 
-Clipboard **Copy** uses the same canonical absolute-ID columns as JSON; the
-editable `Path` and `Local ID` display columns are not copied as separate ID
-fields.
+Clipboard **Copy** uses canonical absolute IDs and data columns; the editable
+`Path` and `Local ID` display columns are not copied as separate ID fields.
+CSV export respects the current table filtering and sorting, while preserving
+canonical absolute IDs and columns.
 
 ### Capsule operations
 
@@ -110,10 +112,10 @@ Signatures do not yet identify authors/downloaders.
 - [Release notes](https://pandora-isomemo.github.io/TraceR/news/index.html) describe changes over time, not the complete current feature set.
 
 The guides are also standard package vignettes: use `browseVignettes("TraceR")`
-when they are included in the installed package. Cross-level edges, stable
-internal IDs independent of user IDs, permanent storage, templates, revision
-history, authenticated authorship, and configurable graph appearance remain
-future work. Networks are directed but are not required to be acyclic.
+when they are included in the installed package. Stable internal IDs
+independent of user IDs, permanent storage, templates, revision history,
+authenticated authorship, and configurable graph appearance remain future
+work. Networks are directed but are not required to be acyclic.
 
 ## Development
 
