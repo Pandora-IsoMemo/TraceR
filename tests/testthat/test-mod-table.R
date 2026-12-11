@@ -170,6 +170,33 @@ test_that("optional column renaming updates the shared canonical schema", {
   )
 })
 
+test_that("renaming an optional column keeps an existing draft row renderable", {
+  working <- shiny::reactiveVal(createExampleTracerNetwork())
+
+  shiny::testServer(
+    mod_table_server,
+    args = list(
+      current_network = working,
+      selected_path = shiny::reactive("Root")
+    ),
+    {
+      session$setInputs(add_row = 1L)
+      session$flushReact()
+      session$setInputs(table_cell_edit = list(row = 17L, col = 3L, value = "Premature"))
+      session$flushReact()
+
+      session$setInputs(optional_column = "Optional 1", optional_column_name = "Creator")
+      session$setInputs(rename_optional_column = 1L)
+      session$flushReact()
+
+      view <- table_view()
+      expect_true("Creator" %in% names(view))
+      expect_false("Optional 1" %in% names(view))
+      expect_equal(nrow(view), 17L)
+    }
+  )
+})
+
 test_that("table exports retain filtered ordering and canonical absolute columns", {
   data <- app_rows(
     c("Root.N1", "Root.N2", "Root.C1", "Root.C1.N1", "Root.E1"),

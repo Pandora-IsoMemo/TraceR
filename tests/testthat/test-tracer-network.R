@@ -337,3 +337,16 @@ test_that("editing operations preserve unrelated pre-existing errors", {
   )
   expect_true("Root.Imported" %in% imported$data$ID)
 })
+
+test_that("renaming a capsule tolerates unrelated pre-existing ownership errors", {
+  network <- createExampleTracerNetwork()
+  data <- network$data
+  edge <- data[data$ID == "Root.E1", ]
+  edge$ID <- "Root.E99"
+  edge$From <- "Root.C1"
+  edge$To <- "Root.C1.N1"
+  broken <- .tracer_network_from_data(rbind(data, edge))
+
+  renamed <- rename_tracer_capsule(broken, "Root.C1.C2", "Checks")
+  expect_true("Root.C1.Checks" %in% renamed$data$ID)
+})

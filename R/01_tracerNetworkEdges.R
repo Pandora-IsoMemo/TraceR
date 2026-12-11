@@ -117,6 +117,15 @@
   result
 }
 
+# Row of the edge in `original` that becomes `new_id` once `id_map` is applied.
+.tracer_original_edge_row <- function(original, original_edges, id_map, new_id) {
+  mapped_ids <- vapply(original$ID[original_edges], function(id) {
+    match_index <- match(.tracer_id_key(id), .tracer_id_key(names(id_map)))
+    if (is.na(match_index)) id else unname(id_map[[match_index]])
+  }, character(1), USE.NAMES = FALSE)
+  original_edges[.tracer_id_key(mapped_ids) == .tracer_id_key(new_id)]
+}
+
 .tracer_network_normalize_edge_owners <- function(network, data, id_map = character()) {
   id_keys <- .tracer_id_key(data$ID[!.tracer_table_is_missing(data$ID)])
   original_keys <- .tracer_id_key(.tracer_network_data(network)$ID)
@@ -135,16 +144,7 @@
     to <- .tracer_network_endpoint_owner(candidate, data$To[[row]])
     if (is.null(from) || is.null(to)) {
       old_id <- data$ID[[row]]
-      old_matches <- original_edges
-      if (length(id_map) > 0L) {
-        mapped_ids <- vapply(original$ID[old_matches], function(id) {
-          match_index <- match(.tracer_id_key(id), .tracer_id_key(names(id_map)))
-          if (is.na(match_index)) id else unname(id_map[[match_index]])
-        }, character(1), USE.NAMES = FALSE)
-      } else {
-        mapped_ids <- original$ID[old_matches]
-      }
-      old_match <- old_matches[.tracer_id_key(mapped_ids) == .tracer_id_key(old_id)]
+      old_match <- .tracer_original_edge_row(original, original_edges, id_map, old_id)
       if (length(old_match) == 1L) {
         old_row <- old_match[[1L]]
         if (!identical(original$From[[old_row]], data$From[[row]]) ||
@@ -183,6 +183,15 @@
 
     owner <- .tracer_network_edge_owner(candidate, data$From[[row]], data$To[[row]])
     if (!is.null(owner$error)) {
+      # An invalid edge that was already invalid before the operation is left for
+      # baseline-aware validation instead of blocking unrelated edits.
+      old_match <- .tracer_original_edge_row(original, original_edges, id_map, data$ID[[row]])
+      if (length(old_match) == 1L &&
+          !is.null(.tracer_network_edge_owner(
+            network, original$From[[old_match]], original$To[[old_match]]
+          )$error)) {
+        next
+      }
       stop(paste0("Edge '", data$ID[[row]], "': ", owner$error), call. = FALSE)
     }
     old_id <- data$ID[[row]]

@@ -169,7 +169,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
           .tracer_network_local_id(draft_id)
         }
         if (!is.null(draft_data)) {
-          for (field in setdiff(names(draft_data), "ID")) {
+          for (field in intersect(setdiff(names(draft_data), "ID"), names(blank))) {
             blank[[field]] <- draft_data[[field]][[1L]]
           }
         }
@@ -629,6 +629,12 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
         return()
       }
       names(data)[match(old_name, names(data))] <- new_name
+      # Keep an in-progress draft row aligned with the renamed schema
+      draft <- draft_row()
+      if (!is.null(draft) && old_name %in% names(draft$data)) {
+        names(draft$data)[match(old_name, names(draft$data))] <- new_name
+        draft_row(draft)
+      }
       current_network(new_tracer_network(data))
       feedback(NULL)
     })
