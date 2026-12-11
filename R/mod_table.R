@@ -639,7 +639,10 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
         error = identity
       )
       if (inherits(plan, "error")) {
-        return(tags$div(class = "alert alert-danger", conditionMessage(plan)))
+        return(tagList(
+          tags$div(class = "alert alert-danger", conditionMessage(plan)),
+          downloadButton(session$ns("download_csv"), "Download Table (CSV)", style = "width: 100%;")
+        ))
       }
       json_controls <- if (nrow(plan$excluded_edges) > 0L) {
         list(actionButton(
