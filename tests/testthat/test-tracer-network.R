@@ -53,7 +53,7 @@ test_that("capsule paths, projections, and renames derive from canonical IDs", {
   expect_true(all(grepl("^Root\\.Renamed", get_tracer_table(renamed, "Root.Renamed")$data$ID)))
 })
 
-test_that("network validation rejects duplicate and cross-level IDs/references", {
+test_that("network validation allows valid cross-level references and rejects invalid ownership", {
   network <- canonical_test_network()
   data <- rbind(network$data, network$data[1, , drop = FALSE])
   duplicate <- new_tracer_network(data)
@@ -62,11 +62,125 @@ test_that("network validation rejects duplicate and cross-level IDs/references",
   cross_level <- network
   edge <- which(cross_level$data$ID == "Root.E1")
   cross_level$data$To[edge] <- "Root.C1.N1"
-  expect_true(any(grepl("Cross-level reference", validate_tracer_network(cross_level)$errors$message)))
+  expect_equal(nrow(validate_tracer_network(cross_level)$errors), 0L)
 
   unresolved <- network
   unresolved$data$To[edge] <- "Root.Missing"
   expect_true(any(grepl("unknown node or capsule ID", validate_tracer_network(unresolved)$warnings$message)))
+
+  wrong_owner <- cross_level
+  wrong_owner$data$ID[edge] <- "Root.C1.E1"
+  expect_true(any(grepl("endpoints require owner 'Root'", validate_tracer_network(wrong_owner)$errors$message)))
+})
+
+test_that("edge ownership uses complete hierarchy components and actual endpoint owners", {
+  expect_identical(.tracer_network_lca("Root.C1", "Root.C10"), "Root")
+  expect_identical(.tracer_network_lca("Root.C1.C2", "Root.C1.C3"), "Root.C1")
+  expect_identical(.tracer_network_lca("Root.C3.C2", "Root.C3"), "Root.C3")
+
+  data <- canonical_test_rows(
+    c(
+      "Root.N1", "Root.N2", "Root.N3", "Root.C1", "Root.C1.N1",
+      "Root.C1.C2", "Root.C1.C2.N1", "Root.C2", "Root.C2.N2",
+      "Root.E1", "Root.C1.E2"
+    ),
+    c("node", "node", "node", "capsule", "node", "capsule", "node",
+      "capsule", "node", "edge", "edge"),
+    from = c("", "", "", "", "", "", "", "", "", "Root.N1", "Root.C1.N1"),
+    to = c("", "", "", "", "", "", "", "", "", "Root.C1.N1", "Root.C1.C2.N1")
+  )
+  validation <- validate_tracer_network(new_tracer_network(data))
+  expect_equal(nrow(validation$errors), 0L)
+  expect_identical(
+    .tracer_network_edge_owner(new_tracer_network(data), "Root.C1.N1", "Root.C1.C2.N1")$owner,
+    "Root.C1"
+  )
+})
+
+test_that("capsules cannot connect to their descendants in either direction", {
+  data <- canonical_test_rows(
+    c("Root.C1", "Root.C1.C2", "Root.C1.C2.N1", "Root.E1", "Root.E2"),
+    c("capsule", "capsule", "node", "edge", "edge"),
+    from = c("", "", "", "Root.C1", "Root.C1.C2.N1"),
+    to = c("", "", "", "Root.C1.C2.N1", "Root.C1")
+  )
+  result <- validate_tracer_network(new_tracer_network(data))
+  expect_true(any(grepl("cannot connect a capsule to one of its descendants", result$errors$message)))
+})
+
+test_that("edge endpoint edits and creation calculate owners and reject ID conflicts", {
+  data <- canonical_test_rows(
+    c("Root.N1", "Root.N3", "Root.C1", "Root.C1.N1", "Root.C1.N2", "Root.C1.E5"),
+    c("node", "node", "capsule", "node", "node", "edge"),
+    from = c("", "", "", "", "", "Root.C1.N1"),
+    to = c("", "", "", "", "", "Root.C1.N2")
+  )
+  network <- new_tracer_network(data)
+  moved <- .tracer_plan_edge_update(
+    network, match("Root.C1.E5", data$ID), "Root.C1.N1", "Root.N3"
+  )
+  expect_identical(moved$id, "Root.E5")
+  expect_identical(moved$owner, "Root")
+  expect_true(moved$ownership_changed)
+  expect_identical(network$data$ID[[6L]], "Root.C1.E5")
+
+  conflict_data <- rbind(
+    data,
+    canonical_test_rows("Root.E5", "edge", "Root.N1", "Root.N3")
+  )
+  expect_error(
+    .tracer_plan_edge_update(
+      new_tracer_network(conflict_data), 6L, "Root.C1.N1", "Root.N3"
+    ),
+    "Choose a different local ID first"
+  )
+
+  created <- .tracer_plan_edge_creation(
+    network, "Root.C1", "E6", "Root.C1.N1", "Root.N3"
+  )
+  expect_identical(created$id, "Root.E6")
+  expect_true(created$ownership_changed)
+})
+
+test_that("subnetwork extraction rebases internal records and reports only boundary edges", {
+  data <- canonical_test_rows(
+    c(
+      "Root.N1", "Root.N2", "Root.C1", "Root.C1.N1", "Root.C1.C2",
+      "Root.C1.C2.N1", "Root.C3", "Root.C3.N1",
+      "Root.C1.E1", "Root.E2", "Root.E3", "Root.E4", "Root.E5", "Root.E6"
+    ),
+    c(
+      "node", "node", "capsule", "node", "capsule", "node", "capsule", "node",
+      rep("edge", 6L)
+    ),
+    from = c(
+      rep("", 8L), "Root.C1.N1", "Root.N1", "Root.C1.N1",
+      "Root.C1.C2.N1", "Root.N1", "Root.N1"
+    ),
+    to = c(
+      rep("", 8L), "Root.C1.C2.N1", "Root.C1.N1", "Root.N1",
+      "Root.C3.N1", "Root.N2", "Root.C1"
+    )
+  )
+  network <- new_tracer_network(data)
+  expect_equal(nrow(validate_tracer_network(network)$errors), 0L)
+
+  plan <- .tracer_network_subnetwork_plan(network, "Root.C1")
+  expect_setequal(
+    plan$network$data$ID,
+    c("Root.N1", "Root.C2", "Root.C2.N1", "Root.E1")
+  )
+  expect_identical(
+    plan$network$data$From[plan$network$data$Type == "edge"],
+    "Root.N1"
+  )
+  expect_identical(
+    plan$network$data$To[plan$network$data$Type == "edge"],
+    "Root.C2.N1"
+  )
+  expect_setequal(plan$excluded_edges$id, c("Root.E2", "Root.E3", "Root.E4", "Root.E6"))
+  expect_false("Root.E5" %in% plan$excluded_edges$id)
+  expect_equal(nrow(validate_tracer_network(plan$network)$errors), 0L)
 })
 
 test_that("renaming an element rewrites unique references and permits duplicate repair", {

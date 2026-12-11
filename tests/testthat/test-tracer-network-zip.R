@@ -103,6 +103,38 @@ test_that("whole-network ZIP export and import preserve nested tables", {
   expect_equal(nrow(validate_tracer_network(imported)$errors), 0L)
 })
 
+test_that("ZIP round trips preserve cross-level endpoints in their owner tables", {
+  data <- new_tracer_table()$data
+  data <- data[rep(1L, 6L), , drop = FALSE]
+  data[] <- ""
+  data$ID <- c("Root.N0", "Root.C1", "Root.C1.N1", "Root.C1.N2", "Root.E1", "Root.C1.E1")
+  data$Type <- c("node", "capsule", "node", "node", "edge", "edge")
+  data$From <- c("", "", "", "", "Root.N0", "Root.C1.N1")
+  data$To <- c("", "", "", "", "Root.C1.N1", "Root.C1.N2")
+  network <- new_tracer_network(data)
+  archive <- tempfile(fileext = ".zip")
+
+  tracer_network_to_zip(network, archive)
+  imported <- tracer_network_from_zip(archive)
+
+  expect_true(tracer_network_data_identical(imported, network))
+  expect_identical(
+    get_tracer_table(imported, "Root")$data$To[
+      get_tracer_table(imported, "Root")$data$ID == "Root.E1"
+    ],
+    "Root.C1.N1"
+  )
+  rebased <- import_tracer_network_as_capsule(new_tracer_network(), "Root", "Wrap", imported)
+  expect_identical(
+    rebased$data$To[rebased$data$ID == "Root.Wrap.E1"],
+    "Root.Wrap.C1.N1"
+  )
+  expect_identical(
+    rebased$data$From[rebased$data$ID == "Root.Wrap.C1.E1"],
+    "Root.Wrap.C1.N1"
+  )
+})
+
 test_that("whole-network ZIP export rejects networks beyond app import limits", {
   archive <- tempfile(fileext = ".zip")
 
@@ -289,7 +321,7 @@ test_that("a network can be imported as a nested capsule", {
   expect_equal(nrow(validate_tracer_network(combined)$errors), 0L)
 })
 
-test_that("capsule import rejects newly introduced content errors only", {
+test_that("capsule import preserves valid cross-level references", {
   rows <- function(ids, types, from = "", to = "") {
     data <- new_tracer_table()$data[rep(1L, length(ids)), , drop = FALSE]
     data[] <- ""
@@ -305,10 +337,9 @@ test_that("capsule import rejects newly introduced content errors only", {
   ))
   imported <- new_tracer_network(rows("Root.N1", "node"))
 
-  expect_error(
-    import_tracer_network_as_capsule(destination, "Root", "Imported", imported),
-    "Cross-level"
-  )
+  connected <- import_tracer_network_as_capsule(destination, "Root", "Imported", imported)
+  expect_identical(connected$data$To[connected$data$ID == "Root.E"], "Root.Imported.N1")
+  expect_equal(nrow(validate_tracer_network(connected)$errors), 0L)
   unrelated <- import_tracer_network_as_capsule(destination, "Root", "Other", imported)
   expect_true("Root.Other.N1" %in% unrelated$data$ID)
 })

@@ -1,5 +1,16 @@
 # TraceR (development version)
 
+# TraceR 26.12.2
+
+## Updates
+- Network edges:
+  - Cross-level edges are stored at the lowest common ancestor (LCA) of their endpoint levels; capsule-to-descendant edges are rejected.
+  - Graphs project descendants onto their containing capsules and combine parallel projected edges with counts and underlying edge IDs.
+- Import and export:
+  - Table JSON exports the selected hierarchy as a self-contained, Root-rebased subnetwork and reports edges crossing its boundary.
+  - JSON and ZIP imports preview recoverable invalid edges and require confirmation before removing them.
+  - CSV export follows the current table filtering and sorting; clipboard exports retain canonical absolute IDs.
+
 # TraceR 26.12.1
 
 ## Updates

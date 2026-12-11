@@ -46,8 +46,84 @@ test_that("adding a row requires a local ID before a canonical record is added",
 
       session$setInputs(table_cell_edit = list(row = 12L, col = 1L, value = "Draft"))
       session$flushReact()
+      expect_equal(nrow(working()$data), 16L)
+
+      session$setInputs(table_cell_edit = list(row = 12L, col = 4L, value = "node"))
+      session$flushReact()
       expect_equal(nrow(working()$data), 17L)
       expect_identical(working()$data$ID[17], "Root.Draft")
+    }
+  )
+})
+
+test_that("new cross-level edge creation is staged until confirmed", {
+  data <- app_rows(
+    c("Root.N1", "Root.N3", "Root.C1", "Root.C1.N1", "Root.C1.N2", "Root.C1.E5"),
+    c("node", "node", "capsule", "node", "node", "edge"),
+    from = c("", "", "", "", "", "Root.C1.N1"),
+    to = c("", "", "", "", "", "Root.C1.N2")
+  )
+  working <- shiny::reactiveVal(new_tracer_network(data))
+  original <- shiny::isolate(working())
+
+  shiny::testServer(
+    mod_table_server,
+    args = list(
+      current_network = working,
+      selected_path = shiny::reactive("Root.C1")
+    ),
+    {
+      session$setInputs(add_row = 1L)
+      session$flushReact()
+      session$setInputs(table_cell_edit = list(row = 4L, col = 1L, value = "E6"))
+      session$flushReact()
+      session$setInputs(table_cell_edit = list(row = 4L, col = 4L, value = "edge"))
+      session$flushReact()
+      session$setInputs(table_cell_edit = list(row = 4L, col = 5L, value = "Root.C1.N1"))
+      session$flushReact()
+      session$setInputs(table_cell_edit = list(row = 4L, col = 6L, value = "Root.N3"))
+      session$flushReact()
+
+      expect_true(tracer_network_data_identical(working(), original))
+      session$setInputs(cancel_edge_operation = 1L)
+      session$flushReact()
+      expect_true(tracer_network_data_identical(working(), original))
+    }
+  )
+})
+
+test_that("editing an edge endpoint confirms an owner move and keeps navigation", {
+  data <- app_rows(
+    c("Root.N1", "Root.N3", "Root.C1", "Root.C1.N1", "Root.C1.N2", "Root.C1.E5"),
+    c("node", "node", "capsule", "node", "node", "edge"),
+    from = c("", "", "", "", "", "Root.C1.N1"),
+    to = c("", "", "", "", "", "Root.C1.N2")
+  )
+  working <- shiny::reactiveVal(new_tracer_network(data))
+  original <- shiny::isolate(working())
+
+  shiny::testServer(
+    mod_table_server,
+    args = list(
+      current_network = working,
+      selected_path = shiny::reactive("Root.C1")
+    ),
+    {
+      session$setInputs(table_cell_edit = list(row = 3L, col = 6L, value = "Root.N3"))
+      session$flushReact()
+      expect_true(tracer_network_data_identical(working(), original))
+
+      session$setInputs(confirm_edge_operation = 1L)
+      session$flushReact()
+      expect_true("Root.E5" %in% working()$data$ID)
+      expect_identical(
+        working()$data$From[working()$data$ID == "Root.E5"],
+        "Root.C1.N1"
+      )
+      expect_identical(
+        working()$data$To[working()$data$ID == "Root.E5"],
+        "Root.N3"
+      )
     }
   )
 })
@@ -92,6 +168,23 @@ test_that("optional column renaming updates the shared canonical schema", {
       expect_false("Optional 1" %in% names(working()$data))
     }
   )
+})
+
+test_that("table exports retain filtered ordering and canonical absolute columns", {
+  data <- app_rows(
+    c("Root.N1", "Root.N2", "Root.C1", "Root.C1.N1", "Root.E1"),
+    c("node", "node", "capsule", "node", "edge"),
+    from = c("", "", "", "", "Root.N1"),
+    to = c("", "", "", "", "Root.C1.N1")
+  )
+  network <- new_tracer_network(data)
+
+  exported <- .tracer_table_export_data(network, "Root", c(5L, 2L, 1L))
+
+  expect_identical(exported$ID, c("Root.E1", "Root.N2", "Root.N1"))
+  expect_identical(exported$From[[1L]], "Root.N1")
+  expect_identical(exported$To[[1L]], "Root.C1.N1")
+  expect_error(.tracer_table_export_data(network, "Root.C1", 1L), "selected hierarchy level")
 })
 
 test_that("optional columns named after editor fields remain editable metadata", {

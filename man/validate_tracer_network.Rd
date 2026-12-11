@@ -14,6 +14,7 @@ A list with \code{errors} and \code{warnings} data frames.
 }
 \description{
 Checks the network-wide table, absolute IDs, hierarchy, uniqueness and edge
-references. Cross-level references are currently errors; unresolved
-references are warnings.
+references. Edges are owned by the lowest common ancestor of endpoint
+levels; capsule-to-descendant links are errors. Unresolved references are
+warnings.
 }

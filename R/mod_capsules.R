@@ -65,6 +65,16 @@ mod_capsules_server <- function(
         working_network(renamed$network)
         select_path(renamed$path)
         .tracer_notify_underscore_id(new_id)
+        if (nrow(renamed$updated_edges) > 0L) {
+          .tracer_show_messages(
+            "Capsule renamed",
+            c(
+              paste(nrow(renamed$updated_edges), "edge IDs changed with the capsule hierarchy:"),
+              paste0(renamed$updated_edges$old_id, " -> ", renamed$updated_edges$new_id)
+            ),
+            "success"
+          )
+        }
       }, error = function(error) {
         .tracer_show_messages("Could not rename capsule", conditionMessage(error), "error")
       })
@@ -115,7 +125,9 @@ mod_capsules_server <- function(
           tags$p("The following elements and descendants will be deleted:"),
           tags$ul(lapply(plan$deleted_ids, tags$li)),
           tags$p(paste(nrow(plan$removed_edges), "affected edges will also be removed:")),
-          if (nrow(plan$removed_edges) > 0L) tags$ul(lapply(plan$removed_edges$id, tags$li)),
+          if (nrow(plan$removed_edges) > 0L) {
+            .tracer_report_table(plan$removed_edges, c(id = "Edge ID", from = "From", to = "To"))
+          },
           cancel_id = session$ns("cancel_capsule_deletion"),
           confirm_id = session$ns("confirm_capsule_deletion"),
           confirm_label = "Delete subtree"

@@ -2,9 +2,12 @@
 
 # Renames a capsule and returns the updated network with its new path.
 .tracer_plan_capsule_rename <- function(network, path, new_id) {
+  renamed <- rename_tracer_capsule(network, path, new_id)
+  new_path <- .tracer_network_join(.tracer_network_parent_path(path), .tracer_nfc(new_id))
   list(
-    network = rename_tracer_capsule(network, path, new_id),
-    path = .tracer_network_join(.tracer_network_parent_path(path), .tracer_nfc(new_id))
+    network = renamed,
+    path = new_path,
+    updated_edges = .tracer_network_edge_id_changes(network, renamed)
   )
 }
 
