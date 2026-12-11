@@ -517,9 +517,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     })
 
     observeEvent(input$confirm_edge_operation, {
-      pending <- pending_edge_operation()
-      pending_edge_operation(NULL)
-      removeModal()
+      pending <- .tracer_take_pending(pending_edge_operation)
       if (is.null(pending)) return()
       if (!tracer_network_data_identical(current_network(), pending$snapshot) ||
           !identical(selected_path(), pending$path)) {
@@ -544,9 +542,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     }, ignoreInit = TRUE)
 
     observeEvent(input$cancel_edge_operation, {
-      pending <- pending_edge_operation()
-      pending_edge_operation(NULL)
-      removeModal()
+      pending <- .tracer_take_pending(pending_edge_operation)
       if (!is.null(pending) && identical(pending$kind, "create")) {
         pending_add(FALSE)
         draft_row(NULL)
@@ -599,9 +595,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     })
 
     observeEvent(input$confirm_delete, {
-      removeModal()
-      pending <- pending_delete()
-      pending_delete(NULL)
+      pending <- .tracer_take_pending(pending_delete)
       if (is.null(pending)) return()
       if (!identical(current_network(), pending$network)) {
         showNotification("The network changed. Review the deletion again.", type = "warning")
@@ -614,8 +608,7 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
     }, ignoreInit = TRUE)
 
     observeEvent(input$cancel_delete, {
-      pending_delete(NULL)
-      removeModal()
+      .tracer_take_pending(pending_delete)
     }, ignoreInit = TRUE)
 
     observeEvent(input$rename_optional_column, {

@@ -120,3 +120,11 @@
     public = if (file.exists(path_public)) openssl::read_pubkey(path_public) else NULL
   )
 }
+
+# Closes the open modal and returns the pending reactiveVal value, clearing it.
+.tracer_take_pending <- function(pending) {
+  value <- pending()
+  pending(NULL)
+  removeModal()
+  value
+}

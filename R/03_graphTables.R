@@ -163,7 +163,7 @@ as.graph_tables.tracer_table <- function(
   depth <- length(path_parts)
   if (length(id_parts) <= depth ||
       !identical(id_parts[seq_len(depth)], path_parts)) {
-    if (identical(.tracer_id_key(id), .tracer_id_key(path))) return(id)
+    if (.tracer_id_equal(id, path)) return(id)
     stop(
       paste0("Endpoint '", id, "' is not contained by graph level '", path, "'."),
       call. = FALSE

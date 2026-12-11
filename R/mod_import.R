@@ -157,24 +157,19 @@ mod_import_server <- function(
     }
 
     observeEvent(input$confirm_edge_repair, {
-      pending <- pending_edge_repair()
-      pending_edge_repair(NULL)
-      removeModal()
+      pending <- .tracer_take_pending(pending_edge_repair)
       if (!is.null(pending)) commit_import(pending)
     }, ignoreInit = TRUE)
     observeEvent(input$cancel_edge_repair, {
-      pending_edge_repair(NULL)
-      removeModal()
+      .tracer_take_pending(pending_edge_repair)
     }, ignoreInit = TRUE)
 
     observeEvent(input$confirm_table_replacement, {
-      replacement <- pending_replacement()
-      removeModal()
+      replacement <- .tracer_take_pending(pending_replacement)
       if (!is.null(replacement)) apply_replacement(replacement)
     }, ignoreInit = TRUE)
     observeEvent(input$cancel_table_replacement, {
-      pending_replacement(NULL)
-      removeModal()
+      .tracer_take_pending(pending_replacement)
     }, ignoreInit = TRUE)
 
     observeEvent(sidebar$import_network(), {

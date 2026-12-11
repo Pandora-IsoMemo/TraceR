@@ -96,9 +96,7 @@ mod_capsules_server <- function(
     }, ignoreInit = TRUE)
 
     observeEvent(input$confirm_capsule_collapse, {
-      path <- pending_collapse()
-      pending_collapse(NULL)
-      removeModal()
+      path <- .tracer_take_pending(pending_collapse)
       if (is.null(path)) return()
       collapse <- .tracer_run_collapse(working_network(), path)
       if (isTRUE(collapse$result$success)) {
@@ -111,8 +109,7 @@ mod_capsules_server <- function(
     }, ignoreInit = TRUE)
 
     observeEvent(input$cancel_capsule_collapse, {
-      pending_collapse(NULL)
-      removeModal()
+      .tracer_take_pending(pending_collapse)
     }, ignoreInit = TRUE)
 
     observeEvent(sidebar$delete_capsule(), {
@@ -138,9 +135,7 @@ mod_capsules_server <- function(
     }, ignoreInit = TRUE)
 
     observeEvent(input$confirm_capsule_deletion, {
-      pending <- pending_deletion()
-      pending_deletion(NULL)
-      removeModal()
+      pending <- .tracer_take_pending(pending_deletion)
       if (is.null(pending)) return()
       deletion <- .tracer_apply_capsule_deletion(working_network(), pending)
       if (!deletion$ok) {
@@ -152,8 +147,7 @@ mod_capsules_server <- function(
     }, ignoreInit = TRUE)
 
     observeEvent(input$cancel_capsule_deletion, {
-      pending_deletion(NULL)
-      removeModal()
+      .tracer_take_pending(pending_deletion)
     }, ignoreInit = TRUE)
 
     invisible(NULL)
