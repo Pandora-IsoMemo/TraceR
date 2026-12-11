@@ -193,7 +193,7 @@ mod_import_server <- function(
       }
       tryCatch({
         imported <- tracer_network_from_zip(archive_path)
-        if (!identical(names(imported$data), names(working_network()$data))) {
+        if (!setequal(names(imported$data), names(working_network()$data))) {
           stop("Imported network optional column names must match the destination network.")
         }
         stage_network_import(
