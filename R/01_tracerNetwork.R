@@ -380,6 +380,10 @@ rename_tracer_capsule <- function(network, path, new_id) {
     suffix <- substring(data$ID[[index]], nchar(old_id) + 1L)
     paste0(new_id, suffix)
   }, character(1)), data$ID[map_ids])
+  unmapped_rows <- setdiff(seq_len(nrow(data)), map_ids)
+  if (any(.tracer_id_key(unname(id_map)) %in% .tracer_id_key(data$ID[unmapped_rows]))) {
+    stop("The transformation would violate network-wide ID uniqueness.", call. = FALSE)
+  }
   updated <- .tracer_network_rewrite_map(data, id_map)
   ownership <- .tracer_network_normalize_edge_owners(network, updated, id_map)
   candidate <- .tracer_network_validate_mapping(
