@@ -296,3 +296,44 @@ test_that("network equality ignores row order but preserves schema and values", 
   reordered$data$Label[1] <- "changed"
   expect_false(tracer_network_data_identical(network, reordered))
 })
+
+test_that("edges with two unresolved endpoints can be repaired one endpoint at a time", {
+  network <- createExampleTracerNetwork()
+  data <- network$data
+  row <- which(data$ID == "Root.E6")
+  data$From[row] <- "Root.Missing1"
+  data$To[row] <- "Root.Missing2"
+  broken <- .tracer_network_from_data(data)
+
+  first <- .tracer_plan_edge_update(broken, row, "Root.C1.N1", "Root.Missing2")
+  expect_false(first$ownership_changed)
+  expect_equal(first$network$data$From[row], "Root.C1.N1")
+
+  second <- .tracer_plan_edge_update(first$network, row, "Root.C1.N1", "Root.C1.N2")
+  expect_true(second$ownership_changed)
+  expect_equal(second$id, "Root.C1.E6")
+
+  expect_error(
+    .tracer_plan_edge_update(network, row, "Root.N1", "Root.Missing"),
+    "must identify an existing node"
+  )
+})
+
+test_that("editing operations preserve unrelated pre-existing errors", {
+  example <- createExampleTracerNetwork()
+  data <- example$data
+  duplicate <- which(data$ID == "Root.N2")
+  duplicated <- .tracer_network_from_data(rbind(data, data[duplicate, ], data[duplicate, ]))
+
+  # Deleting one of three duplicates leaves duplicates behind
+  reduced <- remove_tracer_element(duplicated, "Root.N2", row = nrow(duplicated$data))
+  expect_equal(sum(reduced$data$ID == "Root.N2"), 2L)
+
+  renamed <- rename_tracer_capsule(duplicated, "Root.C1", "Renamed")
+  expect_true("Root.Renamed" %in% renamed$data$ID)
+
+  imported <- import_tracer_network_as_capsule(
+    duplicated, "Root", "Imported", createExampleTracerNetwork()
+  )
+  expect_true("Root.Imported" %in% imported$data$ID)
+})

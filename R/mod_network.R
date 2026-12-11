@@ -143,6 +143,7 @@ mod_network_server <- function(
     })
 
     displayNodeId(input, output, outputId = "clickMessage", graph = graph)
+    initialize_edge_clicks(session$ns("flowchart_container"), session$ns("flowchart_edge_click"))
     initialize_graph_zooming(session$ns("flowchart_container"))
 
     graph

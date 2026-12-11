@@ -1,9 +1,40 @@
+.tracer_edge_endpoints_resolve <- function(network, from, to) {
+  resolves <- function(reference) {
+    is.character(reference) && length(reference) == 1L && !is.na(reference) &&
+      is.null(.tracer_absolute_id_error(reference)) &&
+      !is.null(.tracer_network_endpoint_owner(network, reference))
+  }
+  resolves(from) && resolves(to)
+}
+
+# An edge that was already unresolved keeps its owner while its endpoints are
+# repaired one cell at a time; relocation happens once both endpoints resolve.
+.tracer_plan_unresolved_edge_update <- function(network, data, row, from, to) {
+  data$From[[row]] <- from
+  data$To[[row]] <- to
+  candidate <- .tracer_network_from_data(data)
+  candidate_errors <- validate_tracer_network(candidate)$errors
+  row_errors <- candidate_errors[candidate_errors$row == row, , drop = FALSE]
+  if (nrow(row_errors) > 0L) {
+    stop(paste(unique(row_errors$message), collapse = "\n"), call. = FALSE)
+  }
+  owner <- .tracer_network_owner(data$ID[[row]])
+  list(
+    network = candidate, old_id = data$ID[[row]], id = data$ID[[row]],
+    old_owner = owner, owner = owner, ownership_changed = FALSE
+  )
+}
+
 .tracer_plan_edge_update <- function(network, row, from, to) {
   data <- .tracer_network_data(network)
   if (!is.numeric(row) || length(row) != 1L || is.na(row) ||
       row != as.integer(row) || row < 1L || row > nrow(data) ||
       !identical(data$Type[[row]], "edge")) {
     stop("Select one existing edge to edit.", call. = FALSE)
+  }
+  was_unresolved <- !.tracer_edge_endpoints_resolve(network, data$From[[row]], data$To[[row]])
+  if (was_unresolved && !.tracer_edge_endpoints_resolve(network, from, to)) {
+    return(.tracer_plan_unresolved_edge_update(network, data, row, from, to))
   }
   for (reference in list(from, to)) {
     if (!is.character(reference) || length(reference) != 1L || is.na(reference)) {
@@ -86,7 +117,9 @@
 
 .tracer_network_normalize_edge_owners <- function(network, data, id_map = character()) {
   id_keys <- .tracer_id_key(data$ID[!.tracer_table_is_missing(data$ID)])
-  if (anyDuplicated(id_keys)) {
+  original_keys <- .tracer_id_key(.tracer_network_data(network)$ID)
+  new_duplicates <- setdiff(id_keys[duplicated(id_keys)], original_keys[duplicated(original_keys)])
+  if (length(new_duplicates) > 0L) {
     stop("The transformation would violate network-wide ID uniqueness.", call. = FALSE)
   }
   candidate <- .tracer_network_from_data(data)

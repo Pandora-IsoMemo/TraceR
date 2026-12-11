@@ -226,11 +226,35 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
   data
 }
 
-.tracer_network_validate_transformation <- function(candidate) {
+# Row-independent signatures let a candidate be compared with the network it was
+# derived from even when rows were removed or renumbered.
+.tracer_network_error_signatures <- function(network) {
+  errors <- validate_tracer_network(network)$errors
+  if (nrow(errors) == 0L) return(character())
+  data <- .tracer_network_data(network)
+  ids <- ifelse(
+    !is.na(errors$row) & errors$row >= 1L & errors$row <= nrow(data),
+    .tracer_id_key(data$ID[pmin(pmax(errors$row, 1L), nrow(data))]),
+    ""
+  )
+  messages <- gsub("rows? [0-9, and]+", "rows", errors$message)
+  paste(ids, errors$field, messages, sep = "\r")
+}
+
+# With `baseline`, errors that already existed there are preserved so unrelated
+# problems do not block an edit; only newly introduced errors are rejected.
+.tracer_network_validate_transformation <- function(candidate, baseline = NULL) {
   validation <- validate_tracer_network(candidate)
-  if (nrow(validation$errors) > 0L) {
+  errors <- validation$errors
+  if (!is.null(baseline) && nrow(errors) > 0L) {
+    errors <- errors[
+      !.tracer_network_error_signatures(candidate) %in% .tracer_network_error_signatures(baseline),
+      , drop = FALSE
+    ]
+  }
+  if (nrow(errors) > 0L) {
     stop(
-      paste(c("The resulting network is invalid:", validation$errors$message), collapse = "\n"),
+      paste(c("The resulting network is invalid:", unique(errors$message)), collapse = "\n"),
       call. = FALSE
     )
   }
@@ -323,7 +347,10 @@ add_tracer_capsule <- function(network, parent_path, capsule_id) {
   )
   row$ID <- new_id
   row$Type <- "capsule"
-  .tracer_network_validate_mapping(network, .tracer_network_from_data(rbind(data, row)))
+  # The new ID was checked above, so only pre-existing duplicates can remain
+  .tracer_network_validate_mapping(
+    network, .tracer_network_from_data(rbind(data, row)), allow_existing_duplicates = TRUE
+  )
 }
 
 #' Rename a capsule and all descendant IDs
@@ -356,9 +383,9 @@ rename_tracer_capsule <- function(network, path, new_id) {
   updated <- .tracer_network_rewrite_map(data, id_map)
   ownership <- .tracer_network_normalize_edge_owners(network, updated, id_map)
   candidate <- .tracer_network_validate_mapping(
-    network, .tracer_network_from_data(ownership$data)
+    network, .tracer_network_from_data(ownership$data), allow_existing_duplicates = TRUE
   )
-  .tracer_network_validate_transformation(candidate)
+  .tracer_network_validate_transformation(candidate, baseline = network)
 }
 
 .tracer_network_delete_plan <- function(network, id, row = NULL) {
@@ -420,7 +447,7 @@ remove_tracer_element <- function(network, id, row = NULL) {
   plan <- .tracer_network_delete_plan(network, id, row)
   data <- .tracer_network_data(network)
   candidate <- .tracer_network_from_data(data[-plan$remove_rows, , drop = FALSE])
-  .tracer_network_validate_transformation(candidate)
+  .tracer_network_validate_transformation(candidate, baseline = network)
 }
 
 .tracer_network_source_owner <- function(data) {

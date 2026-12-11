@@ -582,7 +582,8 @@ import_tracer_network_as_capsule <- function(
   child_path <- .tracer_network_join(parent_path, .tracer_nfc(capsule_id))
   rebased <- .tracer_network_rebase(imported_network, child_path)
   candidate <- .tracer_network_validate_mapping(
-    updated, .tracer_network_from_data(rbind(.tracer_network_data(updated), rebased$data))
+    updated, .tracer_network_from_data(rbind(.tracer_network_data(updated), rebased$data)),
+    allow_existing_duplicates = TRUE
   )
-  .tracer_network_validate_transformation(candidate)
+  .tracer_network_validate_transformation(candidate, baseline = network)
 }
