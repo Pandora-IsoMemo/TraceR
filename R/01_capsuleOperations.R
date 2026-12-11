@@ -7,7 +7,10 @@
   list(
     network = renamed,
     path = new_path,
-    updated_edges = .tracer_network_edge_id_changes(network, renamed)
+    updated_edges = .tracer_network_edge_id_changes(
+      network, renamed,
+      stats::setNames(.tracer_network_data(renamed)$ID, .tracer_network_data(network)$ID)
+    )
   )
 }
 
