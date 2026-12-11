@@ -237,7 +237,7 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
     .tracer_id_key(data$ID[pmin(pmax(errors$row, 1L), nrow(data))]),
     ""
   )
-  messages <- gsub("rows? [0-9, and]+", "rows", errors$message)
+  messages <- gsub("rows? [0-9, and]+", "rows", errors$message, ignore.case = TRUE)
   paste(ids, errors$field, messages, sep = "\r")
 }
 
