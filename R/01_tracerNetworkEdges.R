@@ -119,13 +119,17 @@
 
 .tracer_same_text <- function(x, y) !is.na(x) & !is.na(y) & x == y
 
-# Row of the edge in `original` that becomes `new_id` once `id_map` is applied.
-.tracer_original_edge_row <- function(original, original_edges, id_map, new_id) {
-  mapped_ids <- vapply(original$ID[original_edges], function(id) {
-    match_index <- match(.tracer_id_key(id), .tracer_id_key(names(id_map)))
-    if (is.na(match_index)) id else unname(id_map[[match_index]])
-  }, character(1), USE.NAMES = FALSE)
-  original_edges[.tracer_id_key(mapped_ids) == .tracer_id_key(new_id)]
+# Returns a function giving the rows of `original` edges that become `new_id`
+# once `id_map` is applied. Mapped IDs are computed once and indexed by folded ID.
+.tracer_original_edge_lookup <- function(original, original_edges, id_map) {
+  keys <- .tracer_id_key(original$ID[original_edges])
+  map_index <- match(keys, .tracer_id_key(names(id_map)))
+  mapped <- ifelse(is.na(map_index), keys, .tracer_id_key(unname(id_map)[map_index]))
+  rows_by_key <- split(original_edges, mapped)
+  function(new_id) {
+    rows <- rows_by_key[[.tracer_id_key(new_id)]]
+    if (is.null(rows)) integer() else rows
+  }
 }
 
 .tracer_network_normalize_edge_owners <- function(network, data, id_map = character()) {
@@ -141,9 +145,11 @@
 
   original <- .tracer_network_data(network)
   original_edges <- which(!is.na(original$Type) & original$Type == "edge")
+  original_rows <- .tracer_original_edge_lookup(original, original_edges, id_map)
+  map_keys <- .tracer_id_key(names(id_map))
   for (row in edge_rows) {
     # Edges the operation did not touch keep their ID and ownership as they are
-    matches <- .tracer_original_edge_row(original, original_edges, id_map, data$ID[[row]])
+    matches <- original_rows(data$ID[[row]])
     if (any(
       .tracer_same_text(original$From[matches], data$From[[row]]) &
         .tracer_same_text(original$To[matches], data$To[[row]])
@@ -154,7 +160,7 @@
     to <- .tracer_network_endpoint_owner(candidate, data$To[[row]])
     if (is.null(from) || is.null(to)) {
       old_id <- data$ID[[row]]
-      old_match <- .tracer_original_edge_row(original, original_edges, id_map, old_id)
+      old_match <- original_rows(old_id)
       if (length(old_match) == 1L) {
         old_row <- old_match[[1L]]
         if (!identical(original$From[[old_row]], data$From[[row]]) ||
@@ -168,11 +174,7 @@
           )
         }
         old_owner <- .tracer_network_owner(original$ID[[old_row]])
-        owner_map_index <- if (length(id_map) > 0L) {
-          match(.tracer_id_key(old_owner), .tracer_id_key(names(id_map)))
-        } else {
-          NA_integer_
-        }
+        owner_map_index <- match(.tracer_id_key(old_owner), map_keys)
         expected_owner <- if (!is.na(owner_map_index)) {
           unname(id_map[[owner_map_index]])
         } else {
@@ -195,7 +197,7 @@
     if (!is.null(owner$error)) {
       # An invalid edge that was already invalid before the operation is left for
       # baseline-aware validation instead of blocking unrelated edits.
-      old_match <- .tracer_original_edge_row(original, original_edges, id_map, data$ID[[row]])
+      old_match <- original_rows(data$ID[[row]])
       if (length(old_match) == 1L &&
           !is.null(.tracer_network_edge_owner(
             network, original$From[[old_match]], original$To[[old_match]]
