@@ -67,7 +67,9 @@
   data$ID[[row]] <- new_id
   data$From[[row]] <- from
   data$To[[row]] <- to
-  candidate <- .tracer_network_from_data(data)
+  candidate <- .tracer_network_validate_transformation(
+    .tracer_network_from_data(data), baseline = network
+  )
   candidate_errors <- validate_tracer_network(candidate)$errors
   row_errors <- candidate_errors[candidate_errors$row == row, , drop = FALSE]
   if (nrow(row_errors) > 0L) {
