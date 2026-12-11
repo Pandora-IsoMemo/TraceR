@@ -150,3 +150,10 @@ test_that("an import edge with two missing endpoints is reported once with its r
   expect_match(plan$removed_edges$reason, "unknown node or capsule ID")
   expect_identical(plan$network$data$ID, "Root.N1")
 })
+
+test_that("structural import errors are not mixed with unrelated edge-row messages", {
+  data <- app_rows(c("Root.N1", "Root.N1"), c("node", "node"))
+  plan <- .tracer_network_import_repair_plan(.tracer_network_from_data(data))
+  expect_false(plan$ok)
+  expect_false(any(grepl("must identify an edge row", plan$errors)))
+})

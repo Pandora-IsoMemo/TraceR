@@ -256,9 +256,10 @@ validate_tracer_network <- function(network) {
   data <- .tracer_network_data(network)
   issues <- .tracer_recoverable_edge_issues(data, validation$errors, validation$warnings)
   if (length(issues$blocking) > 0L || issues$has_unclassified) {
-    return(.tracer_repair_failure(
-      c(issues$blocking, "Recoverable edge issues must identify an edge row.")
-    ))
+    return(.tracer_repair_failure(c(
+      issues$blocking,
+      if (issues$has_unclassified) "Recoverable edge issues must identify an edge row."
+    )))
   }
   if (length(issues$rows) == 0L) {
     return(list(ok = TRUE, network = network, removed_edges = .tracer_empty_removed_edges()))
