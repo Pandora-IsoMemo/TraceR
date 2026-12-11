@@ -376,3 +376,15 @@ test_that("renames keep cross-level example edges valid and owned by the same le
   expect_true("Root.Analysis.C2.N1" %in% renamed_capsule$data$To)
   expect_error(rename_tracer_element(network, "Root.E7", "E6"), "already exists")
 })
+
+test_that("capsule renames leave unrelated wrongly owned edges untouched", {
+  data <- createExampleTracerNetwork()$data
+  wrong <- data[data$ID == "Root.E6", ]
+  wrong$ID <- "Root.C1.E6"
+  network <- .tracer_network_from_data(rbind(data, wrong))
+
+  renamed <- rename_tracer_capsule(network, "Root.C1.C2", "Checks")
+  expect_true("Root.C1.E6" %in% renamed$data$ID)
+  expect_true("Root.E6" %in% renamed$data$ID)
+  expect_true("Root.C1.Checks" %in% renamed$data$ID)
+})

@@ -117,6 +117,8 @@
   result
 }
 
+.tracer_same_text <- function(x, y) !is.na(x) & !is.na(y) & x == y
+
 # Row of the edge in `original` that becomes `new_id` once `id_map` is applied.
 .tracer_original_edge_row <- function(original, original_edges, id_map, new_id) {
   mapped_ids <- vapply(original$ID[original_edges], function(id) {
@@ -140,6 +142,14 @@
   original <- .tracer_network_data(network)
   original_edges <- which(!is.na(original$Type) & original$Type == "edge")
   for (row in edge_rows) {
+    # Edges the operation did not touch keep their ID and ownership as they are
+    matches <- .tracer_original_edge_row(original, original_edges, id_map, data$ID[[row]])
+    if (any(
+      .tracer_same_text(original$From[matches], data$From[[row]]) &
+        .tracer_same_text(original$To[matches], data$To[[row]])
+    )) {
+      next
+    }
     from <- .tracer_network_endpoint_owner(candidate, data$From[[row]])
     to <- .tracer_network_endpoint_owner(candidate, data$To[[row]])
     if (is.null(from) || is.null(to)) {
