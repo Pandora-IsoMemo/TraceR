@@ -208,8 +208,12 @@ as.graph_tables.tracer_table <- function(
     .tracer_id_key(owners) == .tracer_id_key(path) &
       !is.na(data$Type) & data$Type == "edge"
   )
-  projected_from <- vapply(data$From[edge_rows], .tracer_network_project_endpoint, character(1), path = path)
-  projected_to <- vapply(data$To[edge_rows], .tracer_network_project_endpoint, character(1), path = path)
+  project_endpoint <- function(reference) {
+    endpoint <- .tracer_network_endpoint_owner(network, reference)
+    .tracer_network_project_endpoint(endpoint$id, path)
+  }
+  projected_from <- vapply(data$From[edge_rows], project_endpoint, character(1))
+  projected_to <- vapply(data$To[edge_rows], project_endpoint, character(1))
   group_keys <- paste(projected_from, projected_to, sep = "\034")
   unique_keys <- unique(group_keys)
   group_index <- match(group_keys, unique_keys)
