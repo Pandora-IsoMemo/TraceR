@@ -279,8 +279,19 @@
     .tracer_id_key(data$ID) == .tracer_id_key(id))
 }
 
-.tracer_network_relationship_issues <- function(network) {
-  .tracer_network_structure_issues(network)
+.tracer_empty_removed_edges <- function() {
+  data.frame(
+    id = character(), from = character(), to = character(), reason = character(),
+    stringsAsFactors = FALSE
+  )
+}
+
+.tracer_empty_edge_changes <- function() {
+  data.frame(
+    old_id = character(), new_id = character(),
+    from = character(), to = character(),
+    stringsAsFactors = FALSE
+  )
 }
 
 #' The TraceR network class
@@ -401,18 +412,12 @@ validate_tracer_network <- function(network) {
     return(list(
       ok = FALSE,
       errors = c(blocking_errors$message, "Recoverable edge issues must identify an edge row."),
-      removed_edges = data.frame(
-        id = character(), from = character(), to = character(), reason = character(),
-        stringsAsFactors = FALSE
-      )
+      removed_edges = .tracer_empty_removed_edges()
     ))
   }
 
   if (length(all_recoverable_rows) == 0L) {
-    return(list(ok = TRUE, network = network, removed_edges = data.frame(
-      id = character(), from = character(), to = character(), reason = character(),
-      stringsAsFactors = FALSE
-    )))
+    return(list(ok = TRUE, network = network, removed_edges = .tracer_empty_removed_edges()))
   }
   reasons <- lapply(all_recoverable_rows, function(row) {
     c(
@@ -713,11 +718,7 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
   }
   candidate <- .tracer_network_from_data(data)
   edge_rows <- which(!is.na(data$Type) & data$Type == "edge")
-  changes <- data.frame(
-    old_id = character(), new_id = character(),
-    from = character(), to = character(),
-    stringsAsFactors = FALSE
-  )
+  changes <- .tracer_empty_edge_changes()
 
   original <- .tracer_network_data(network)
   original_edges <- which(!is.na(original$Type) & original$Type == "edge")
@@ -806,11 +807,7 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
   original <- .tracer_network_data(network)
   updated <- .tracer_network_data(candidate)
   edge_rows <- which(!is.na(original$Type) & original$Type == "edge")
-  changes <- data.frame(
-    old_id = character(), new_id = character(),
-    from = character(), to = character(),
-    stringsAsFactors = FALSE
-  )
+  changes <- .tracer_empty_edge_changes()
   for (row in edge_rows) {
     old_id <- original$ID[[row]]
     map_index <- if (length(id_map) > 0L) {
@@ -1137,10 +1134,7 @@ remove_tracer_capsule <- function(network, path) {
   list(
     promoted_ids = data.frame(old_id = character(), new_id = character(), type = character()),
     updated_paths = data.frame(old_path = character(), new_path = character()),
-    updated_edges = data.frame(
-      old_id = character(), new_id = character(),
-      from = character(), to = character(), stringsAsFactors = FALSE
-    ),
+    updated_edges = .tracer_empty_edge_changes(),
     removed_edges = data.frame(id = character(), from = character(), to = character()),
     summary = list(promoted_nodes = 0L, promoted_internal_edges = 0L,
                    promoted_capsules = 0L, removed_edges = 0L)
