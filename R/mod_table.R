@@ -678,6 +678,9 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       tagList(controls)
     })
 
+    # The download must start before the modal is hidden
+    close_modal_js <- "setTimeout(function() { $('#shiny-modal').modal('hide'); }, 300);"
+
     observeEvent(input$prepare_subnetwork_export, {
       plan <- tryCatch(
         .tracer_network_subnetwork_plan(current_network(), selected_path()),
@@ -716,10 +719,14 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
         tags$p("The working network will not be changed."),
         footer = tagList(
           actionButton(session$ns("cancel_subnetwork_export"), "Cancel"),
-          downloadButton(session$ns("download_subnetwork_confirm"), "Confirm and download"),
+          downloadButton(
+            session$ns("download_subnetwork_confirm"), "Confirm and download",
+            onclick = close_modal_js
+          ),
           if (!is.null(private_key)) downloadButton(
             session$ns("download_signed_subnetwork_confirm"),
-            "Confirm and download signed JSON"
+            "Confirm and download signed JSON",
+            onclick = close_modal_js
           )
         ),
         easyClose = FALSE
