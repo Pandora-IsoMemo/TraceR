@@ -138,3 +138,15 @@ test_that("JSON edge repair requires confirmation and can be cancelled", {
     }
   )
 })
+
+test_that("an import edge with two missing endpoints is reported once with its reasons", {
+  data <- app_rows(
+    c("Root.N1", "Root.E1"), c("node", "edge"),
+    from = c("", "Root.Gone1"), to = c("", "Root.Gone2")
+  )
+  plan <- .tracer_network_import_repair_plan(new_tracer_network(data))
+  expect_true(plan$ok)
+  expect_identical(plan$removed_edges$id, "Root.E1")
+  expect_match(plan$removed_edges$reason, "unknown node or capsule ID")
+  expect_identical(plan$network$data$ID, "Root.N1")
+})

@@ -350,3 +350,29 @@ test_that("renaming a capsule tolerates unrelated pre-existing ownership errors"
   renamed <- rename_tracer_capsule(broken, "Root.C1.C2", "Checks")
   expect_true("Root.C1.Checks" %in% renamed$data$ID)
 })
+
+test_that("renames keep cross-level example edges valid and owned by the same level", {
+  network <- createExampleTracerNetwork()
+  owners <- function(x) {
+    data <- x$data
+    stats::setNames(vapply(data$ID[data$Type == "edge"], .tracer_network_owner, character(1)),
+                    NULL)
+  }
+
+  renamed_node <- rename_tracer_element(network, "Root.C1.N1", "Start")
+  expect_identical(owners(renamed_node), owners(network))
+  expect_true("Root.C1.Start" %in% renamed_node$data$To)
+  expect_equal(nrow(validate_tracer_network(renamed_node)$errors), 0L)
+
+  renamed_edge <- rename_tracer_element(network, "Root.E7", "E7b")
+  expect_equal(nrow(validate_tracer_network(renamed_edge)$errors), 0L)
+  tables <- .tracer_graph_tables_for_network(renamed_edge, "Root")
+  expect_true(any(grepl("Root.E7b", tables$edges$tracer_edge_ids, fixed = TRUE)))
+  expect_equal(max(tables$edges$tracer_count), 3L)
+
+  renamed_capsule <- rename_tracer_capsule(network, "Root.C1", "Analysis")
+  expect_equal(nrow(validate_tracer_network(renamed_capsule)$errors), 0L)
+  expect_false(any(grepl("^Root\\.C1(\\.|$)", renamed_capsule$data$ID)))
+  expect_true("Root.Analysis.C2.N1" %in% renamed_capsule$data$To)
+  expect_error(rename_tracer_element(network, "Root.E7", "E6"), "already exists")
+})

@@ -243,3 +243,52 @@ test_that("optional columns named after editor fields remain editable metadata",
     }
   )
 })
+
+test_that("navigating to another capsule discards the draft row", {
+  working <- shiny::reactiveVal(createExampleTracerNetwork())
+  path <- shiny::reactiveVal("Root")
+
+  shiny::testServer(
+    mod_table_server,
+    args = list(current_network = working, selected_path = path),
+    {
+      session$setInputs(add_row = 1L)
+      session$flushReact()
+      session$setInputs(table_cell_edit = list(row = 17L, col = 1L, value = "Draft"))
+      session$flushReact()
+      expect_equal(nrow(table_view()), 17L)
+
+      path("Root.C1")
+      session$flushReact()
+      expect_equal(nrow(working()$data), 24L)
+      expect_false(any(table_view()[[ncol(table_view())]] %in% NA_integer_))
+    }
+  )
+})
+
+test_that("a staged edge move is refused when the network changed before confirmation", {
+  data <- app_rows(
+    c("Root.N1", "Root.N3", "Root.C1", "Root.C1.N1", "Root.C1.N2", "Root.C1.E5"),
+    c("node", "node", "capsule", "node", "node", "edge"),
+    from = c("", "", "", "", "", "Root.C1.N1"),
+    to = c("", "", "", "", "", "Root.C1.N2")
+  )
+  working <- shiny::reactiveVal(new_tracer_network(data))
+
+  shiny::testServer(
+    mod_table_server,
+    args = list(current_network = working, selected_path = shiny::reactive("Root.C1")),
+    {
+      session$setInputs(table_cell_edit = list(row = 3L, col = 6L, value = "Root.N3"))
+      session$flushReact()
+      changed <- rename_tracer_element(working(), "Root.N1", "Other")
+      working(changed)
+      session$flushReact()
+
+      session$setInputs(confirm_edge_operation = 1L)
+      session$flushReact()
+      expect_true(tracer_network_data_identical(working(), changed))
+      expect_identical(working()$data$To[working()$data$ID == "Root.C1.E5"], "Root.C1.N2")
+    }
+  )
+})
