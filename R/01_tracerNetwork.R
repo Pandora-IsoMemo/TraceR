@@ -546,20 +546,6 @@ replace_tracer_network_level <- function(network, path, table) {
   )
 }
 
-#' Remove a capsule subtree and all affected edges
-#'
-#' @param network A `tracer_network`.
-#' @param path Absolute capsule ID.
-#' @return An updated `tracer_network`.
-#' @export
-remove_tracer_capsule <- function(network, path) {
-  row <- .tracer_network_find_id(network, path)
-  if (length(row) != 1L || .tracer_network_data(network)$Type[[row]] != "capsule") {
-    stop("Select an existing capsule to delete.", call. = FALSE)
-  }
-  remove_tracer_element(network, path)
-}
-
 .tracer_collapse_empty_report <- function() {
   list(
     promoted_ids = data.frame(old_id = character(), new_id = character(), type = character()),

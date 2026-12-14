@@ -13,6 +13,12 @@ every node, edge, and capsule has a globally unique absolute ID such as
 `Root.N1` or `Root.C1.N1`. The app displays one level at a time as a `Path` and
 `Local ID` projection, and derives its graph from that same canonical table.
 
+TraceR is under development. The R API uses canonical `tracer_network` inputs;
+obsolete graph JSON import/export helpers and graph-only module inputs have been
+removed. Use `createExampleTracerNetwork()` for the hierarchical example and
+`mod_network_server(current_network = ...)` for visualization. Capsule deletion
+uses `tracer_network_delete_plan()` and `remove_tracer_element()`.
+
 ## Get Started
 
 For installation instructions, see the

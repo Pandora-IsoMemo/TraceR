@@ -15,6 +15,13 @@
   - Added a deprecation warning for `mod_network_server(current_table = ...)`; use `current_network` instead.
   - Clarified retained legacy graph APIs and removed an obsolete commented download example.
 
+## Breaking changes
+- Removed obsolete graph JSON import/export modules, graph-list conversion, graph signature verification, and the random graph example.
+- Removed `mod_network_sidebar_ui()`; use `mod_sidebar_ui()`.
+- `mod_network_server()` now requires `current_network`; removed `current_table`, `private_key`, and `public_key`.
+- Removed `remove_tracer_capsule()`; use the shared deletion planner and `remove_tracer_element()`.
+- Removed the unused `lifecycle` dependency and obsolete graph-operation example script.
+
 # TraceR 26.12.1
 
 ## Updates

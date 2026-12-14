@@ -4,31 +4,17 @@
 \alias{mod_network_server}
 \title{Network module server}
 \usage{
-mod_network_server(
-  id,
-  private_key = NULL,
-  public_key = NULL,
-  current_table = NULL,
-  current_network = NULL,
-  selected_path = NULL
-)
+mod_network_server(id, current_network, selected_path = NULL)
 }
 \arguments{
 \item{id}{Module ID}
-
-\item{private_key}{Deprecated and unused; use the table module for signed table JSON downloads}
-
-\item{public_key}{Deprecated and unused; use the table JSON importer for signature verification}
-
-\item{current_table}{Deprecated compatibility input containing a \code{tracer_table};
-use \code{current_network} containing a \code{tracer_network} instead}
 
 \item{current_network}{Reactive value containing the canonical \code{tracer_network}}
 
 \item{selected_path}{Reactive absolute path for the selected hierarchy level}
 }
 \value{
-Reactive DiagrammeR graph derived from the network or compatibility table
+Reactive DiagrammeR graph derived from the canonical network
 }
 \description{
 Network module server

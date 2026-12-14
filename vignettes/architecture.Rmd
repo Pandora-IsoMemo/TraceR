@@ -59,8 +59,7 @@ Root server (wiring only)
 The `R/mod_*.R` files hold Shiny code; the `01_`/`02_` scripts named above hold
 the Shiny-free decision functions (save checks, replacement and rename plans,
 import planning) that the modules call. Test those functions directly rather
-than through `server.R`. The `R/02_import*.R` scripts are legacy graph-import
-code and are unused.
+than through `server.R`.
 
 The root UI has no module namespace. Each module namespaces its own controls.
 The sidebar receives the **root input object** for session downloads; its own
@@ -322,7 +321,7 @@ Changing payload whitespace, values, row order, or column names/order invalidate
 the signature. Changing only outer JSON formatting may not, if the decoded payload
 is identical. Metadata must match the supported constants. Verification failures,
 missing public keys, and unsupported algorithms are rejected, never downgraded
-to unsigned import. SHA-1 remains only in the deprecated graph-signing path.
+to unsigned import. Legacy graph signing is not supported.
 
 The signature proves integrity against the configured public key and that the
 corresponding private key signed the bytes, assuming proper key custody. It does
@@ -399,11 +398,10 @@ pkgdown::build_site()
 | `test-mod-table.R` | Shared edits, row operations, optional-column names. |
 | `test-mod-sidebar.R` | Controls, replacement/navigation confirmation, network ZIP workflows, collapse feedback and independent key loading. |
 | `test-tracer-table-json.R` | JSON/null/order round-trips, RSA-SHA256 verification, tamper detection. |
-| `test-mod-network.R` | Derived graph behavior and retained legacy APIs/deprecation signals. |
+| `test-mod-network.R` | Canonical network graph derivation, rendering availability, and click feedback. |
 
 Use `shiny::testServer()` for reactive behavior and ephemeral RSA keys for
-cryptography. Use `lifecycle::expect_deprecated()` for lifecycle assertions;
-generic warning assertions can depend on warning verbosity/throttling. Browser
+cryptography. Browser
 checks are appropriate for DT draw/scroll/edit behavior that headless tests
 cannot measure. Never require production keys for new cryptography tests.
 
@@ -413,17 +411,15 @@ owns the generated NAMESPACE and Rd pages; guide Rmd sources own the articles.
 No running Shiny app, production keys, or remote data are needed to build these
 guides.
 
-## Legacy APIs and future extensions
+## APIs and future extensions
 
-Deprecated compatibility entry points include `createExampleGraph()`,
-`asGraphList()`, `createGraphFromUpload()` (internal), `updateGraph()`, the old
-download/import modules, `check_signature_validity()`, and
-`mod_network_sidebar_ui()`. The private/public key parameters and `current_table`
-parameter on `mod_network_server()` also emit deprecation warnings. Use
-`current_network` for graph input; the key parameters are unused.
-Their implementations remain available;
-new app work should use `tracer_table` and `tracer_network` APIs and the shared
-sidebar instead.
+The app uses `tracer_table` and `tracer_network` APIs and the shared sidebar.
+`mod_network_server()` requires `current_network`; graphs are derived from the
+canonical network rather than supplied as mutable graph objects. Legacy graph
+JSON import/export APIs and graph-only module inputs have been removed.
+Use `createExampleTracerNetwork()` for the deterministic hierarchical example.
+Capsule deletion uses `tracer_network_delete_plan()` followed by
+`remove_tracer_element()` after confirmation.
 
 Future features should preserve these rules:
 
