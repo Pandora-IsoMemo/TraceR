@@ -203,13 +203,6 @@ list_tracer_capsules <- function(network, path = .tracer_network_root) {
   .tracer_network_from_data(.tracer_network_rewrite_map(data, id_map))
 }
 
-.tracer_network_replace <- function(network, data) {
-  updated <- .tracer_network_from_data(data)
-  issues <- .tracer_network_structure_issues(updated)
-  if (nrow(issues) > 0L) stop(paste(issues$message, collapse = " "), call. = FALSE)
-  updated
-}
-
 .tracer_network_rewrite_map <- function(data, id_map) {
   if (length(id_map) == 0L) return(data)
   old_keys <- .tracer_id_key(names(id_map))

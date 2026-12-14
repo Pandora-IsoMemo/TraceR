@@ -17,19 +17,6 @@
   rbind(issues, .tracer_network_issue(path, row, field, message))
 }
 
-.tracer_network_issue_rows <- function(path, issues) {
-  if (nrow(issues) == 0L) {
-    return(.tracer_network_issue()[FALSE, , drop = FALSE])
-  }
-  data.frame(
-    path = rep(path, nrow(issues)),
-    row = issues$row,
-    field = issues$field,
-    message = issues$message,
-    stringsAsFactors = FALSE
-  )
-}
-
 .tracer_network_content_issue_rows <- function(data, issues) {
   if (nrow(issues) == 0L) {
     return(.tracer_network_issue()[FALSE, , drop = FALSE])

@@ -1,4 +1,4 @@
-# This script contains only legacy and unused code (old graph import).
+# Legacy graph import module and signature verification retained for deprecated APIs.
 
 #' Import JSON Module UI
 #'

@@ -418,8 +418,10 @@ guides.
 Deprecated compatibility entry points include `createExampleGraph()`,
 `asGraphList()`, `createGraphFromUpload()` (internal), `updateGraph()`, the old
 download/import modules, `check_signature_validity()`, and
-`mod_network_sidebar_ui()`. The private/public key parameters on
-`mod_network_server()` are also legacy. Their implementations remain available;
+`mod_network_sidebar_ui()`. The private/public key parameters and `current_table`
+parameter on `mod_network_server()` also emit deprecation warnings. Use
+`current_network` for graph input; the key parameters are unused.
+Their implementations remain available;
 new app work should use `tracer_table` and `tracer_network` APIs and the shared
 sidebar instead.
 

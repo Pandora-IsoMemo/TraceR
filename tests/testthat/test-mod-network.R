@@ -1,7 +1,7 @@
 test_that("Network module derives its graph from the shared tracer_table", {
   shared_table <- shiny::reactiveVal(createExampleTracerTable())
 
-  shiny::testServer(
+  expect_warning(shiny::testServer(
     mod_network_server,
     args = list(current_table = shared_table),
     {
@@ -36,7 +36,7 @@ test_that("Network module derives its graph from the shared tracer_table", {
       expect_match(output$flowchart_container$html, "Graph unavailable", fixed = TRUE)
       expect_false(grepl("html-widget-output", output$flowchart_container$html, fixed = TRUE))
     }
-  )
+  ), "current_table", class = "lifecycle_warning_deprecated")
 })
 
 test_that("graph list imports preserve node and edge data", {
@@ -100,8 +100,7 @@ test_that("legacy graph helpers signal deprecation", {
       mod_network_server,
       args = list(
         private_key = structure(list(), class = "test_private_key"),
-        public_key = structure(list(), class = "test_public_key"),
-        current_table = shiny::reactiveVal(createExampleTracerTable())
+        public_key = structure(list(), class = "test_public_key")
       ),
       {}
     ),

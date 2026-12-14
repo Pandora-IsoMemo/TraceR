@@ -1,4 +1,4 @@
-# This script contains only legacy and unused code (old graph import).
+# Legacy graph import retained for createGraphFromUpload() and updateGraph().
 
 #' Creates a graph from a (uploaded) list
 #'
@@ -53,7 +53,7 @@ updateGraph <- function(graph, uploadedGraph) {
   deprecate_warn(
     "26.11.1",
     "TraceR::updateGraph()",
-    details = "The Network graph is now derived from the shared tracer_table."
+    details = "The Network graph is now derived from the canonical tracer_network."
   )
   observe({
     req(uploadedGraph())

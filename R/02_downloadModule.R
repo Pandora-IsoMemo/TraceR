@@ -116,26 +116,3 @@ asGraphList <- function(graph) {
 .as_graph_list <- function(graph) {
   sapply(graph, function(x) x)
 }
-
-### EXAMPLE
-# ui <- fluidPage(
-#   titlePanel("Download JSON Example"),
-#   sidebarLayout(
-#     sidebarPanel(
-#       downloadModuleUI("jsonDownload")
-#     )
-#   )
-# )
-#
-# server <- function(input, output) {
-#   graph <- reactiveVal()
-#   graph(list(
-#     name = "John Doe",
-#     age = 30,
-#     email = "johndoe@example.com",
-#     interests = c("Reading", "Traveling", "Swimming")
-#   ))
-#   downloadModuleServer("jsonDownload", graph=graph)
-# }
-#
-# shinyApp(ui = ui, server = server)

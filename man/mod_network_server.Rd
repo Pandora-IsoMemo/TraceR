@@ -16,11 +16,12 @@ mod_network_server(
 \arguments{
 \item{id}{Module ID}
 
-\item{private_key}{Deprecated; graph JSON downloads are provided by the sidebar}
+\item{private_key}{Deprecated and unused; use the table module for signed table JSON downloads}
 
-\item{public_key}{Deprecated; retained for compatibility}
+\item{public_key}{Deprecated and unused; use the table JSON importer for signature verification}
 
-\item{current_table}{Deprecated compatibility input containing a \code{tracer_table}}
+\item{current_table}{Deprecated compatibility input containing a \code{tracer_table};
+use \code{current_network} containing a \code{tracer_network} instead}
 
 \item{current_network}{Reactive value containing the canonical \code{tracer_network}}
 

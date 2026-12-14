@@ -42,9 +42,10 @@ mod_network_sidebar_ui <- function(id) {
 #' Network module server
 #'
 #' @param id Module ID
-#' @param private_key Deprecated; graph JSON downloads are provided by the sidebar
-#' @param public_key Deprecated; retained for compatibility
-#' @param current_table Deprecated compatibility input containing a `tracer_table`
+#' @param private_key Deprecated and unused; use the table module for signed table JSON downloads
+#' @param public_key Deprecated and unused; use the table JSON importer for signature verification
+#' @param current_table Deprecated compatibility input containing a `tracer_table`;
+#'   use `current_network` containing a `tracer_network` instead
 #' @param current_network Reactive value containing the canonical `tracer_network`
 #' @param selected_path Reactive absolute path for the selected hierarchy level
 #' @return Reactive DiagrammeR graph derived from the network or compatibility table
@@ -57,6 +58,13 @@ mod_network_server <- function(
   current_network = NULL,
   selected_path = NULL
 ) {
+  if (!is.null(current_table)) {
+    deprecate_warn(
+      "26.12.2",
+      "TraceR::mod_network_server(current_table = )",
+      details = "Use current_network with a tracer_network instead."
+    )
+  }
   if (!is.null(private_key) || !is.null(public_key)) {
     deprecate_warn(
       "26.11.1",
