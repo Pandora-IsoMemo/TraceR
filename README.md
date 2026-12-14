@@ -68,8 +68,10 @@ The table JSON download is labeled **Download** when no private key is loaded, o
 **Download JSON** alongside **Download Signed JSON** when a key is available.
 Table **Import** and **Import Session** are separate actions. Table JSON imports
 insert the rebased subnetwork as a new capsule beneath the selected level;
-existing network data is preserved. The new capsule ID is supplied in the table
-import controls. Optional column names must match the network schema; mismatches
+existing network data is preserved, including unsaved edits. After accepting the
+file in the import dialog, a valid subnetwork is inserted without an additional
+confirmation. The new capsule ID is supplied in the table import controls.
+Optional column names must match the network schema; mismatches
 are rejected so the JSON can be corrected before retrying. Invalid imported
 edges are listed and removed only after confirmation. Session imports restore
 the full working hierarchy and application inputs. The saved checkpoint is

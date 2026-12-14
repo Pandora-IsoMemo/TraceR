@@ -9,11 +9,11 @@
 - Import and export:
   - Table JSON exports the selected hierarchy as a self-contained, Root-rebased subnetwork and reports edges crossing its boundary.
   - JSON and ZIP imports preview recoverable invalid edges and require confirmation before removing them.
+  - Valid table JSON imports insert a new capsule after acceptance in the import dialog, without an additional confirmation; existing unsaved edits are preserved.
   - CSV export follows the current table filtering and sorting; clipboard exports retain canonical absolute IDs.
 - Maintenance:
   - Removed unused internal network replacement and issue-conversion helpers.
-  - Added a deprecation warning for `mod_network_server(current_table = ...)`; use `current_network` instead.
-  - Clarified retained legacy graph APIs and removed an obsolete commented download example.
+  - Removed an obsolete commented download example.
 
 ## Breaking changes
 - Removed obsolete graph JSON import/export modules, graph-list conversion, graph signature verification, and the random graph example.

@@ -108,7 +108,9 @@ loads. It either applies a replacement immediately when clean or stores it in
 request, not the current network. A session restores the complete working
 network, selected path, and application inputs; the existing checkpoint is
 unchanged. Table JSON import inserts a rebased subnetwork under a new capsule
-at the selected level and rejects optional-column schema mismatches. Recoverable
+at the selected level and rejects optional-column schema mismatches. After the
+file is accepted in the import dialog, a valid JSON subnetwork is inserted without
+an additional confirmation; existing unsaved edits are preserved. Recoverable
 invalid edges require explicit removal confirmation. ZIP import reconstructs
 the full hierarchy, while Import-as-capsule inserts that hierarchy under a new
 capsule without replacing the current network.
@@ -284,7 +286,9 @@ Shiny inputs. App export includes the selected level and descendants in one
 flattened subnetwork table, rebased to `Root`; edges are included only when
 both actual endpoints are included. Boundary edges are reported before export.
 Import inserts the subnetwork under a new capsule at the selected path, rebasing
-the content below that capsule. Recoverable invalid edges require explicit
+the content below that capsule. After acceptance in the import dialog, valid
+subnetworks are inserted without an additional confirmation, even when the
+working network has unsaved edits. Recoverable invalid edges require explicit
 removal confirmation. Optional-column names must match the network schema; a
 mismatch is rejected. Use network ZIP to exchange the complete hierarchy.
 
