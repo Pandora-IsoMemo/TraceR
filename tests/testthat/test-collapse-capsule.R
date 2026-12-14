@@ -141,3 +141,40 @@ test_that("collapse rejects promoted IDs that would resolve dangling references"
   expect_match(paste(result$issues$message, collapse = "\n"), "Root.C1_N1")
   expect_true("Root.C1" %in% network$data$ID)
 })
+
+test_that("collapse removes cross-level capsule links and reports reowned edges", {
+  network <- collapse_network_fixture()
+  add_rows <- function(ids, types, from, to) {
+    rows <- network$data[rep(1L, length(ids)), , drop = FALSE]
+    rows[] <- ""
+    rows$ID <- ids
+    rows$Type <- types
+    rows$From <- from
+    rows$To <- to
+    rows
+  }
+  network <- new_tracer_network(rbind(
+    network$data,
+    add_rows(
+      c("Root.C1.C2.N4", "Root.C1.C2.E2", "Root.C1.E2", "Root.E2", "Root.E3"),
+      c("node", "edge", "edge", "edge", "edge"),
+      c("", "Root.C1.C2.N3", "Root.C1.N1", "Root.N1", "Root.N1"),
+      c("", "Root.C1.C2.N4", "Root.C1.C2.N3", "Root.C1.C2.N3", "Root.C1.C2")
+    )
+  ))
+
+  result <- collapse_tracer_capsule(network, "Root.C1.C2")
+
+  expect_true(result$success)
+  expect_false("Root.E3" %in% result$network$data$ID)
+  expect_false("Root.C1.C2" %in% result$network$data$ID)
+  expect_identical(
+    result$network$data$To[result$network$data$ID == "Root.E2"],
+    "Root.C1.C2_N3"
+  )
+  expect_true("Root.C1.C2_E2" %in% result$network$data$ID)
+  expect_true(any(result$updated_edges$old_id == "Root.C1.C2.E2" &
+    result$updated_edges$new_id == "Root.C1.C2_E2"))
+  expect_true("Root.E3" %in% result$removed_edges$id)
+  expect_equal(nrow(validate_tracer_network(result$network)$errors), 0L)
+})

@@ -65,6 +65,16 @@ mod_capsules_server <- function(
         working_network(renamed$network)
         select_path(renamed$path)
         .tracer_notify_underscore_id(new_id)
+        if (nrow(renamed$updated_edges) > 0L) {
+          .tracer_show_messages(
+            "Capsule renamed",
+            c(
+              paste(nrow(renamed$updated_edges), "edge IDs changed with the capsule hierarchy:"),
+              paste0(renamed$updated_edges$old_id, " -> ", renamed$updated_edges$new_id)
+            ),
+            "success"
+          )
+        }
       }, error = function(error) {
         .tracer_show_messages("Could not rename capsule", conditionMessage(error), "error")
       })
@@ -86,9 +96,7 @@ mod_capsules_server <- function(
     }, ignoreInit = TRUE)
 
     observeEvent(input$confirm_capsule_collapse, {
-      path <- pending_collapse()
-      pending_collapse(NULL)
-      removeModal()
+      path <- .tracer_take_pending(pending_collapse)
       if (is.null(path)) return()
       collapse <- .tracer_run_collapse(working_network(), path)
       if (isTRUE(collapse$result$success)) {
@@ -101,8 +109,7 @@ mod_capsules_server <- function(
     }, ignoreInit = TRUE)
 
     observeEvent(input$cancel_capsule_collapse, {
-      pending_collapse(NULL)
-      removeModal()
+      .tracer_take_pending(pending_collapse)
     }, ignoreInit = TRUE)
 
     observeEvent(sidebar$delete_capsule(), {
@@ -115,7 +122,9 @@ mod_capsules_server <- function(
           tags$p("The following elements and descendants will be deleted:"),
           tags$ul(lapply(plan$deleted_ids, tags$li)),
           tags$p(paste(nrow(plan$removed_edges), "affected edges will also be removed:")),
-          if (nrow(plan$removed_edges) > 0L) tags$ul(lapply(plan$removed_edges$id, tags$li)),
+          if (nrow(plan$removed_edges) > 0L) {
+            .tracer_report_table(plan$removed_edges, c(id = "Edge ID", from = "From", to = "To"))
+          },
           cancel_id = session$ns("cancel_capsule_deletion"),
           confirm_id = session$ns("confirm_capsule_deletion"),
           confirm_label = "Delete subtree"
@@ -126,9 +135,7 @@ mod_capsules_server <- function(
     }, ignoreInit = TRUE)
 
     observeEvent(input$confirm_capsule_deletion, {
-      pending <- pending_deletion()
-      pending_deletion(NULL)
-      removeModal()
+      pending <- .tracer_take_pending(pending_deletion)
       if (is.null(pending)) return()
       deletion <- .tracer_apply_capsule_deletion(working_network(), pending)
       if (!deletion$ok) {
@@ -140,8 +147,7 @@ mod_capsules_server <- function(
     }, ignoreInit = TRUE)
 
     observeEvent(input$cancel_capsule_deletion, {
-      pending_deletion(NULL)
-      removeModal()
+      .tracer_take_pending(pending_deletion)
     }, ignoreInit = TRUE)
 
     invisible(NULL)

@@ -26,6 +26,7 @@ mod_import_server <- function(
 ) {
   moduleServer(id, function(input, output, session) {
     pending_replacement <- reactiveVal(NULL)
+    pending_edge_repair <- reactiveVal(NULL)
     restore_values <- reactiveVal(NULL)
     restore_count <- reactiveVal(0L)
     # A counter makes identical consecutive session inputs still trigger a restore
@@ -71,14 +72,104 @@ mod_import_server <- function(
       invisible(NULL)
     }
 
+    commit_import <- function(pending) {
+      if (!tracer_network_data_identical(working_network(), pending$destination) ||
+          !identical(selected_path(), pending$path)) {
+        .tracer_show_messages(
+          "Import cancelled",
+          "The destination network or selected hierarchy changed. Review the import again.",
+          "warning"
+        )
+        return(invisible(NULL))
+      }
+      if (identical(pending$mode, "capsule")) {
+        working_network(pending$candidate)
+        .tracer_show_messages(
+          "Network imported as capsule",
+          paste0("The imported subnetwork is now available beneath ", pending$path, "."),
+          "success"
+        )
+      } else {
+        request_replacement(
+          pending$candidate,
+          source = pending$source,
+          notices = pending$notices
+        )
+      }
+      invisible(NULL)
+    }
+
+    stage_network_import <- function(imported, mode, source, capsule_id = NULL) {
+      repair <- .tracer_network_import_repair_plan(imported)
+      if (!repair$ok) {
+        .tracer_show_messages("Network import failed", repair$errors, "error")
+        return(invisible(NULL))
+      }
+      destination <- working_network()
+      path <- selected_path()
+      candidate <- if (identical(mode, "capsule")) {
+        import_tracer_network_as_capsule(destination, path, capsule_id, repair$network)
+      } else {
+        repair$network
+      }
+      pending <- list(
+        mode = mode,
+        source = source,
+        candidate = candidate,
+        destination = destination,
+        path = path,
+        notices = if (nrow(repair$removed_edges) > 0L) {
+          paste(nrow(repair$removed_edges), "invalid edges were removed after confirmation.")
+        } else {
+          character()
+        }
+      )
+      if (nrow(repair$removed_edges) == 0L) {
+        commit_import(pending)
+        return(invisible(NULL))
+      }
+
+      pending_edge_repair(pending)
+      removed <- repair$removed_edges
+      showModal(.tracer_confirm_modal(
+        "Remove invalid imported edges?",
+        tags$p("These edges cannot be imported without repair:"),
+        tags$table(
+          class = "table table-condensed table-striped",
+          tags$thead(tags$tr(
+            tags$th("Edge ID"), tags$th("From"), tags$th("To"), tags$th("Reason")
+          )),
+          tags$tbody(lapply(seq_len(nrow(removed)), function(row) {
+            tags$tr(
+              tags$td(removed$id[[row]]),
+              tags$td(removed$from[[row]]),
+              tags$td(removed$to[[row]]),
+              tags$td(removed$reason[[row]])
+            )
+          }))
+        ),
+        tags$p("The repaired network is validated before it is installed."),
+        cancel_id = session$ns("cancel_edge_repair"),
+        confirm_id = session$ns("confirm_edge_repair"),
+        confirm_label = "Remove edges and continue"
+      ))
+      invisible(NULL)
+    }
+
+    observeEvent(input$confirm_edge_repair, {
+      pending <- .tracer_take_pending(pending_edge_repair)
+      if (!is.null(pending)) commit_import(pending)
+    }, ignoreInit = TRUE)
+    observeEvent(input$cancel_edge_repair, {
+      .tracer_take_pending(pending_edge_repair)
+    }, ignoreInit = TRUE)
+
     observeEvent(input$confirm_table_replacement, {
-      replacement <- pending_replacement()
-      removeModal()
+      replacement <- .tracer_take_pending(pending_replacement)
       if (!is.null(replacement)) apply_replacement(replacement)
     }, ignoreInit = TRUE)
     observeEvent(input$cancel_table_replacement, {
-      pending_replacement(NULL)
-      removeModal()
+      .tracer_take_pending(pending_replacement)
     }, ignoreInit = TRUE)
 
     observeEvent(sidebar$import_network(), {
@@ -87,12 +178,11 @@ mod_import_server <- function(
         .tracer_show_messages("Network import failed", "Choose a ZIP archive first.", "warning")
         return()
       }
-      tryCatch(
-        request_replacement(tracer_network_from_zip(archive_path), source = "network_zip"),
-        error = function(error) {
-          .tracer_show_messages("Network import failed", conditionMessage(error), "error")
-        }
-      )
+      tryCatch(stage_network_import(
+        tracer_network_from_zip(archive_path), "replacement", "network_zip"
+      ), error = function(error) {
+        .tracer_show_messages("Network import failed", conditionMessage(error), "error")
+      })
     }, ignoreInit = TRUE)
 
     observeEvent(sidebar$import_network_as_capsule(), {
@@ -102,11 +192,12 @@ mod_import_server <- function(
         return()
       }
       tryCatch({
-        working_network(.tracer_import_zip_as_capsule(
-          working_network(), selected_path(), sidebar$import_capsule_id(), archive_path
-        ))
-        .tracer_show_messages(
-          "Network imported as capsule", "The imported hierarchy is now a child capsule.", "success"
+        imported <- tracer_network_from_zip(archive_path)
+        if (!setequal(names(imported$data), names(working_network()$data))) {
+          stop("Imported network optional column names must match the destination network.")
+        }
+        stage_network_import(
+          imported, "capsule", "network_zip", sidebar$import_capsule_id()
         )
       }, error = function(error) {
         .tracer_show_messages("Capsule import failed", conditionMessage(error), "error")
@@ -117,25 +208,17 @@ mod_import_server <- function(
       uploaded <- table_import()$data
       req(length(uploaded) > 0L)
       tryCatch({
-        import <- .tracer_plan_level_import(
-          working_network(), selected_path(), uploaded[[1L]], public_key
+        import <- .tracer_plan_json_subnetwork_import(
+          working_network(), uploaded[[1L]], public_key
         )
-        plan <- import$plan
-        pending_replacement(import$replacement)
-        showModal(.tracer_confirm_modal(
-          "Replace selected hierarchy level?",
-          tags$p("The selected level's contents and descendants will be replaced."),
-          tags$p(paste(length(plan$removed_ids), "existing elements will be removed:")),
-          tags$ul(lapply(plan$removed_ids, tags$li)),
-          tags$p(paste(nrow(plan$removed_edges), "affected edges will also be removed:")),
-          if (nrow(plan$removed_edges) > 0L) tags$ul(lapply(plan$removed_edges$id, tags$li)),
-          if (length(plan$warnings) > 0L) tags$ul(lapply(plan$warnings, tags$li)),
-          cancel_id = session$ns("cancel_table_replacement"),
-          confirm_id = session$ns("confirm_table_replacement"),
-          confirm_label = "Replace level"
-        ))
+        stage_network_import(
+          import$network,
+          "capsule",
+          import$source,
+          table_import()$capsule_id
+        )
       }, error = function(error) {
-        .tracer_show_messages("Network table import failed", conditionMessage(error), "error")
+        .tracer_show_messages("Subnetwork JSON import failed", conditionMessage(error), "error")
       })
     })
 

@@ -76,43 +76,36 @@ updateInput <- function(input, output, session, uploaded_inputs) {
   list(network = network, path = path, validation = validate_tracer_network(network))
 }
 
-# Imports a ZIP network beneath a new capsule of the selected level.
-.tracer_import_zip_as_capsule <- function(network, path, capsule_id, archive_path) {
-  updated <- import_tracer_network_as_capsule(
-    network, path, capsule_id, tracer_network_from_zip(archive_path)
-  )
-  if (!identical(names(updated$data), names(network$data))) {
-    stop("Imported network optional column names must match the destination network.")
+# Parses JSON as a self-contained network and prepares any approved edge repairs.
+.tracer_plan_json_subnetwork_import <- function(network, imported, public_key) {
+  upload <- .tracer_read_uploaded_table(imported, public_key)
+  destination_columns <- names(.tracer_network_data(network))
+  if (!setequal(names(upload$table$data), destination_columns)) {
+    stop("Imported network optional column names must match the destination network.", call. = FALSE)
   }
-  path_error <- .tracer_duplicate_capsule_path_error(updated)
-  if (!is.null(path_error)) stop(path_error, call. = FALSE)
-  updated
+  imported_network <- new_tracer_network(
+    upload$table$data[, destination_columns, drop = FALSE]
+  )
+  repair <- .tracer_network_import_repair_plan(imported_network)
+  if (!repair$ok) stop(paste(repair$errors, collapse = "\n"), call. = FALSE)
+  list(
+    network = imported_network,
+    removed_edges = repair$removed_edges,
+    source = if (upload$signed) "signed_json" else "unsigned_json"
+  )
 }
 
-# Plans replacing the selected level with an uploaded table JSON.
-.tracer_plan_level_import <- function(network, path, imported, public_key) {
-  upload <- .tracer_read_uploaded_table(imported, public_key)
-  validation <- validate_tracer_table(upload$table)
-  if (nrow(validation$errors) > 0L) {
-    stop(paste(validation$errors$message, collapse = "\n"), call. = FALSE)
+# Validates and merges an imported subnetwork beneath a new capsule.
+.tracer_plan_capsule_import <- function(network, path, capsule_id, imported_network) {
+  if (!identical(names(.tracer_network_data(imported_network)), names(.tracer_network_data(network)))) {
+    stop("Imported network optional column names must match the destination network.", call. = FALSE)
   }
-  plan <- replace_tracer_network_level(network, path, upload$table)
-  path_error <- .tracer_duplicate_capsule_path_error(plan$network)
-  if (!is.null(path_error)) stop(path_error, call. = FALSE)
-  list(
-    plan = plan,
-    replacement = list(
-      network = plan$network,
-      source = if (upload$signed) "signed_json" else "unsigned_json",
-      notices = c(
-        paste(length(plan$removed_ids), "existing elements will be removed."),
-        paste(nrow(plan$removed_edges), "affected edges will also be removed.")
-      ),
-      warnings = plan$warnings,
-      inputs = NULL,
-      selected_path = path
-    )
+  repair <- .tracer_network_import_repair_plan(imported_network)
+  if (!repair$ok) stop(paste(repair$errors, collapse = "\n"), call. = FALSE)
+  updated <- import_tracer_network_as_capsule(
+    network, path, capsule_id, repair$network
   )
+  list(network = updated, removed_edges = repair$removed_edges)
 }
 
 # Interprets an uploaded session bundle. `status` is "ok", "unsupported" or "invalid".

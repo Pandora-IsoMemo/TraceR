@@ -1,5 +1,27 @@
 # TraceR (development version)
 
+# TraceR 26.12.2
+
+## Updates
+- Network edges (#42):
+  - Cross-level edges are stored at the lowest common ancestor (LCA) of their endpoint levels; capsule-to-descendant edges are rejected.
+  - Graphs project descendants onto their containing capsules and combine parallel projected edges with counts and underlying edge IDs.
+- Import and export:
+  - Table JSON exports the selected hierarchy as a self-contained, Root-rebased subnetwork and reports edges crossing its boundary.
+  - JSON and ZIP imports preview recoverable invalid edges and require confirmation before removing them.
+  - Valid table JSON imports insert a new capsule after acceptance in the import dialog, without an additional confirmation; existing unsaved edits are preserved.
+  - CSV export follows the current table filtering and sorting; clipboard exports retain canonical absolute IDs.
+- Maintenance:
+  - Removed unused internal network replacement and issue-conversion helpers.
+  - Removed an obsolete commented download example.
+
+## Breaking changes
+- Removed obsolete graph JSON import/export modules, graph-list conversion, graph signature verification, and the random graph example.
+- Removed `mod_network_sidebar_ui()`; use `mod_sidebar_ui()`.
+- `mod_network_server()` now requires `current_network`; removed `current_table`, `private_key`, and `public_key`.
+- Removed `remove_tracer_capsule()`; use the shared deletion planner and `remove_tracer_element()`.
+- Removed the unused `lifecycle` dependency and obsolete graph-operation example script.
+
 # TraceR 26.12.1
 
 ## Updates

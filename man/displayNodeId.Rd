@@ -2,7 +2,7 @@
 % Please edit documentation in R/03_displayNodeID.R
 \name{displayNodeId}
 \alias{displayNodeId}
-\title{Displays the node Id that was clicked}
+\title{Displays the node or edge that was clicked}
 \usage{
 displayNodeId(input, output, outputId, graph = NULL)
 }
@@ -17,5 +17,7 @@ displayNodeId(input, output, outputId, graph = NULL)
 original TraceR IDs}
 }
 \description{
-Displays the node Id that was clicked
+Node clicks come from the DiagrammeR widget (\code{input$flowchart_click}). Edge
+clicks are reported by \code{\link[=initialize_edge_clicks]{initialize_edge_clicks()}} as
+\code{input$flowchart_edge_click}. Aggregated edges list every underlying edge ID.
 }

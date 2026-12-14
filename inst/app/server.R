@@ -15,7 +15,8 @@ shinyServer(function(input, output, session) {
     "table",
     current_network = state$working_network,
     selected_path = state$selected_path,
-    private_key = keys$private
+    private_key = keys$private,
+    network_replaced = state$network_replaced
   )
   mod_capsules_server(
     "capsules",
@@ -37,7 +38,8 @@ shinyServer(function(input, output, session) {
   )
   mod_network_server(
     "network",
-    current_table = reactive(get_tracer_table(state$working_network(), state$selected_path()))
+    current_network = state$working_network,
+    selected_path = state$selected_path
   )
   updateInput(input, output, session, uploaded_inputs = import$inputs_to_restore)
 

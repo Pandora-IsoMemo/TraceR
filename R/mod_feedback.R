@@ -25,6 +25,7 @@
       tags$li(paste(counts$promoted_nodes, "nodes promoted")),
       tags$li(paste(counts$promoted_internal_edges, "internal edges promoted")),
       tags$li(paste(counts$promoted_capsules, "nested capsules promoted")),
+      tags$li(paste(nrow(result$updated_edges), "edges changed ownership")),
       tags$li(paste(counts$removed_edges, "edges removed")),
       tags$li("No replacement edges were created.")
     )
@@ -48,6 +49,15 @@
     details <- c(details, list(tags$details(
       tags$summary("Updated capsule paths"),
       .tracer_report_table(result$updated_paths, c(old_path = "Original path", new_path = "New path"))
+    )))
+  }
+  if (nrow(result$updated_edges) > 0L) {
+    details <- c(details, list(tags$details(
+      tags$summary(paste("Inspect", nrow(result$updated_edges), "edges with changed ownership")),
+      .tracer_report_table(
+        result$updated_edges,
+        c(old_id = "Previous edge ID", new_id = "New edge ID", from = "From", to = "To")
+      )
     )))
   }
   if (nrow(result$removed_edges) > 0L) {
@@ -109,4 +119,12 @@
     private = if (file.exists(path_private)) openssl::read_key(path_private) else NULL,
     public = if (file.exists(path_public)) openssl::read_pubkey(path_public) else NULL
   )
+}
+
+# Closes the open modal and returns the pending reactiveVal value, clearing it.
+.tracer_take_pending <- function(pending) {
+  value <- pending()
+  pending(NULL)
+  removeModal()
+  value
 }

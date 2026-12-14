@@ -222,3 +222,63 @@ test_that("converted tables build and render in DiagrammeR", {
   expect_equal(sum(graph_tables$nodes$shape == "circle"), 2L)
   expect_equal(sum(graph_tables$nodes$shape == "box"), 1L)
 })
+
+test_that("network graph projection aggregates directed edges without changing actual endpoints", {
+  data <- new_tracer_table()$data
+  data <- data[rep(1L, 15L), , drop = FALSE]
+  data[] <- ""
+  data$ID <- c(
+    "Root.N1", "Root.C1", "Root.C1.N1", "Root.C1.C2", "Root.C1.C2.N1",
+    "Root.C2", "Root.C2.N1",
+    "Root.E1", "Root.E2", "Root.E3", "Root.E6", "Root.E7",
+    "Root.C1.E4", "Root.C1.E5", "Root.C1.E8"
+  )
+  data$Type <- c(
+    "node", "capsule", "node", "capsule", "node",
+    "capsule", "node",
+    rep("edge", 8L)
+  )
+  data$From <- c(
+    rep("", 7L),
+    "Root.N1", "Root.N1", "Root.C1.N1", "Root.C1", "Root.C2",
+    "Root.C1.N1", "Root.C1.C2.N1", "Root.C1.N1"
+  )
+  data$To <- c(
+    rep("", 7L),
+    "Root.C1.N1", "Root.C1.N1", "Root.C2.N1", "Root.C2", "Root.C1",
+    "Root.C1.C2.N1", "Root.C1.N1", "Root.C1.C2.N1"
+  )
+  data$Label[8:15] <- c("first", "different", "same", "same", "reverse", "inside", "back", "inside")
+  network <- new_tracer_network(data)
+  expect_equal(nrow(validate_tracer_network(network)$errors), 0L)
+
+  root_graph <- .tracer_graph_tables_for_network(network, "Root")
+  aggregate <- which(root_graph$edges$tracer_count == 2L)
+  expect_length(aggregate, 2L)
+  expect_true(all(root_graph$edges$headlabel[aggregate] == "#2"))
+  different_labels <- aggregate[grepl("Root.E1", root_graph$edges$tracer_edge_ids[aggregate], fixed = TRUE)]
+  same_label <- aggregate[grepl("Root.E3", root_graph$edges$tracer_edge_ids[aggregate], fixed = TRUE)]
+  expect_identical(root_graph$edges$label[[different_labels]], " ")
+  expect_identical(root_graph$edges$label[[same_label]], "E3: same")
+  expect_setequal(
+    strsplit(root_graph$edges$tracer_edge_ids[[same_label]], "\n", fixed = TRUE)[[1L]],
+    c("Root.E3", "Root.E6")
+  )
+  expect_equal(sum(root_graph$edges$tracer_count), 5L)
+
+  child_graph <- .tracer_graph_tables_for_network(network, "Root.C1")
+  expect_equal(nrow(child_graph$edges), 2L)
+  expect_true(all(child_graph$edges$tracer_id %in% c("Root.C1.E4", "Root.C1.E5", "Root.C1.E8")))
+  expect_identical(
+    get_tracer_table(network, "Root.C1")$data$From[
+      get_tracer_table(network, "Root.C1")$data$Type == "edge"
+    ],
+    c("Root.C1.N1", "Root.C1.C2.N1", "Root.C1.N1")
+  )
+
+  graph <- make_diagrammer_graph(root_graph)
+  svg <- DiagrammeRsvg::export_svg(DiagrammeR::render_graph(graph, as_svg = TRUE))
+  expect_match(svg, "#2")
+  expect_match(svg, "#b45309")
+  expect_true("Root.C1.E4" %in% network$data$ID)
+})

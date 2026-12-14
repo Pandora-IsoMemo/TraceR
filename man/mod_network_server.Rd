@@ -4,24 +4,17 @@
 \alias{mod_network_server}
 \title{Network module server}
 \usage{
-mod_network_server(
-  id,
-  private_key = NULL,
-  public_key = NULL,
-  current_table = NULL
-)
+mod_network_server(id, current_network, selected_path = NULL)
 }
 \arguments{
 \item{id}{Module ID}
 
-\item{private_key}{Deprecated; graph JSON downloads are provided by the sidebar}
+\item{current_network}{Reactive value containing the canonical \code{tracer_network}}
 
-\item{public_key}{Deprecated; retained for compatibility}
-
-\item{current_table}{Reactive value containing the shared \code{tracer_table}}
+\item{selected_path}{Reactive absolute path for the selected hierarchy level}
 }
 \value{
-Reactive DiagrammeR graph derived from \code{current_table}
+Reactive DiagrammeR graph derived from the canonical network
 }
 \description{
 Network module server
