@@ -311,3 +311,66 @@ test_that("a blank pending row does not follow navigation to another capsule", {
     }
   )
 })
+
+test_that("same-path network replacement clears drafts with either schema", {
+  for (rename_column in c(FALSE, TRUE)) {
+    original <- new_tracer_network(app_rows("Root.N1", "node"))
+    working <- shiny::reactiveVal(original)
+    replaced <- shiny::reactiveVal(0L)
+
+    shiny::testServer(
+      mod_table_server,
+      args = list(
+        current_network = working, selected_path = shiny::reactive("Root"),
+        network_replaced = replaced
+      ),
+      {
+        session$setInputs(add_row = 1L)
+        session$flushReact()
+        session$setInputs(table_cell_edit = list(row = 2L, col = 1L, value = "Draft"))
+        session$flushReact()
+        expect_identical(draft_row()$data$ID, "Root.Draft")
+
+        replacement <- original
+        if (rename_column) {
+          names(replacement$data)[names(replacement$data) == "Optional 1"] <- "Creator"
+        }
+        working(replacement)
+        replaced(1L)
+        session$flushReact()
+
+        expect_null(draft_row())
+        expect_false(pending_add())
+        expect_equal(nrow(table_view()), 1L)
+        expect_false(anyNA(table_view()[[ncol(table_view())]]))
+        session$setInputs(table_cell_edit = list(row = 2L, col = 4L, value = "node"))
+        session$flushReact()
+        expect_true(tracer_network_data_identical(working(), replacement))
+      }
+    )
+  }
+})
+
+test_that("network replacement clears a pending blank row", {
+  working <- shiny::reactiveVal(new_tracer_network(app_rows("Root.N1", "node")))
+  replaced <- shiny::reactiveVal(0L)
+
+  shiny::testServer(
+    mod_table_server,
+    args = list(
+      current_network = working, selected_path = shiny::reactive("Root"),
+      network_replaced = replaced
+    ),
+    {
+      session$setInputs(add_row = 1L)
+      session$flushReact()
+      expect_true(pending_add())
+      expect_null(draft_row())
+
+      replaced(1L)
+      session$flushReact()
+      expect_false(pending_add())
+      expect_equal(nrow(table_view()), 1L)
+    }
+  )
+})

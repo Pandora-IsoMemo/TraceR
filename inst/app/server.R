@@ -15,7 +15,8 @@ shinyServer(function(input, output, session) {
     "table",
     current_network = state$working_network,
     selected_path = state$selected_path,
-    private_key = keys$private
+    private_key = keys$private,
+    network_replaced = state$network_replaced
   )
   mod_capsules_server(
     "capsules",

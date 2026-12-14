@@ -102,9 +102,11 @@ mod_table_ui <- function(id) {
 #' @param current_network Reactive value containing the canonical network
 #' @param selected_path Reactive absolute path for the selected level
 #' @param private_key Optional RSA private key for signed JSON downloads
+#' @param network_replaced Optional reactive counter that increases when the network is replaced
 #' @return A list with table import information and a scroll helper
 #' @export
-mod_table_server <- function(id, current_network, selected_path, private_key = NULL) {
+mod_table_server <- function(id, current_network, selected_path, private_key = NULL,
+                             network_replaced = NULL) {
   moduleServer(id, function(input, output, session) {
     feedback <- reactiveVal(NULL)
     pending_add <- reactiveVal(FALSE)
@@ -291,6 +293,13 @@ mod_table_server <- function(id, current_network, selected_path, private_key = N
       draft_row(NULL)
       pending_add(FALSE)
     })
+
+    if (!is.null(network_replaced)) {
+      observeEvent(network_replaced(), {
+        draft_row(NULL)
+        pending_add(FALSE)
+      }, ignoreInit = TRUE)
+    }
 
     observeEvent(input$table_cell_edit, {
       edit <- input$table_cell_edit

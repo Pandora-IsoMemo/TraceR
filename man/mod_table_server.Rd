@@ -4,7 +4,13 @@
 \alias{mod_table_server}
 \title{Table module server}
 \usage{
-mod_table_server(id, current_network, selected_path, private_key = NULL)
+mod_table_server(
+  id,
+  current_network,
+  selected_path,
+  private_key = NULL,
+  network_replaced = NULL
+)
 }
 \arguments{
 \item{id}{Module ID}
@@ -14,6 +20,8 @@ mod_table_server(id, current_network, selected_path, private_key = NULL)
 \item{selected_path}{Reactive absolute path for the selected level}
 
 \item{private_key}{Optional RSA private key for signed JSON downloads}
+
+\item{network_replaced}{Optional reactive counter that increases when the network is replaced}
 }
 \value{
 A list with table import information and a scroll helper
