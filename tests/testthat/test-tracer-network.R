@@ -388,3 +388,70 @@ test_that("capsule renames leave unrelated wrongly owned edges untouched", {
   expect_true("Root.E6" %in% renamed$data$ID)
   expect_true("Root.C1.Checks" %in% renamed$data$ID)
 })
+
+test_that("two malformed endpoints can be repaired incrementally without moving early", {
+  data <- createExampleTracerNetwork()$data
+  row <- which(data$ID == "Root.E6")
+  data$From[row] <- "C1.N1"
+  data$To[row] <- "Root.C1."
+  broken <- .tracer_network_from_data(data)
+
+  first <- .tracer_plan_edge_update(broken, row, "Root.C1.N1", "Root.C1.")
+  expect_identical(first$network$data$From[row], "Root.C1.N1")
+  expect_identical(first$network$data$To[row], "Root.C1.")
+  expect_false(first$ownership_changed)
+  expect_identical(first$id, "Root.E6")
+
+  second <- .tracer_plan_edge_update(first$network, row, "Root.C1.N1", "Root.C1.N2")
+  expect_true(second$ownership_changed)
+  expect_identical(second$id, "Root.C1.E6")
+  expect_equal(nrow(validate_tracer_network(second$network)$errors), 0L)
+  expect_identical(broken$data, data)
+})
+
+test_that("incremental repairs cannot introduce another malformed endpoint", {
+  data <- createExampleTracerNetwork()$data
+  row <- which(data$ID == "Root.E6")
+  data$From[row] <- "Root.Missing"
+  broken <- .tracer_network_from_data(data)
+
+  expect_error(
+    .tracer_plan_edge_update(broken, row, "Root.C1.N1", "C1.N2"),
+    "invalid absolute reference"
+  )
+  expect_identical(broken$data, data)
+})
+
+test_that("capsule renames preserve invalid descendants outside the renamed subtree", {
+  data <- createExampleTracerNetwork()$data
+  row <- which(data$ID == "Root.C1.N1")
+  data$Type[row] <- "unsupported"
+  broken <- .tracer_network_from_data(data)
+
+  renamed <- rename_tracer_capsule(broken, "Root.C1.C2", "Checks")
+  expect_identical(renamed$data[row, ], data[row, ])
+  expect_true("Root.C1.Checks.N1" %in% renamed$data$ID)
+  expect_equal(
+    validate_tracer_network(renamed)$errors$message,
+    validate_tracer_network(broken)$errors$message
+  )
+})
+
+test_that("a blocked capsule rename with invalid descendants is atomic and retryable", {
+  data <- createExampleTracerNetwork()$data
+  row <- which(data$ID == "Root.C1.N1")
+  data$Type[row] <- "unsupported"
+  broken <- .tracer_network_from_data(data)
+
+  expect_error(
+    rename_tracer_capsule(broken, "Root.C1", "Analysis"),
+    "Repair edge .* before this operation"
+  )
+  expect_identical(broken$data, data)
+
+  repaired <- broken
+  repaired$data$Type[row] <- "node"
+  renamed <- rename_tracer_capsule(repaired, "Root.C1", "Analysis")
+  expect_true("Root.Analysis.N1" %in% renamed$data$ID)
+  expect_equal(nrow(validate_tracer_network(renamed)$errors), 0L)
+})

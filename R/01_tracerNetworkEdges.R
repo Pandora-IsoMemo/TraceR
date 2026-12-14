@@ -10,11 +10,24 @@
 # An edge that was already unresolved keeps its owner while its endpoints are
 # repaired one cell at a time; relocation happens once both endpoints resolve.
 .tracer_plan_unresolved_edge_update <- function(network, data, row, from, to) {
+  unchanged_fields <- c(
+    if (identical(data$From[[row]], from)) "From",
+    if (identical(data$To[[row]], to)) "To"
+  )
+  baseline_errors <- validate_tracer_network(network)$errors
   data$From[[row]] <- from
   data$To[[row]] <- to
   candidate <- .tracer_network_from_data(data)
   candidate_errors <- validate_tracer_network(candidate)$errors
   row_errors <- candidate_errors[candidate_errors$row == row, , drop = FALSE]
+  # An untouched malformed endpoint must not block repair of the other endpoint.
+  baseline_errors <- baseline_errors[
+    baseline_errors$row == row & baseline_errors$field %in% unchanged_fields,
+    , drop = FALSE
+  ]
+  existing <- paste(row_errors$field, row_errors$message) %in%
+    paste(baseline_errors$field, baseline_errors$message)
+  row_errors <- row_errors[!existing, , drop = FALSE]
   if (nrow(row_errors) > 0L) {
     stop(paste(unique(row_errors$message), collapse = "\n"), call. = FALSE)
   }
