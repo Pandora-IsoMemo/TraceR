@@ -39,7 +39,8 @@ shinyServer(function(input, output, session) {
   mod_network_server(
     "network",
     current_network = state$working_network,
-    selected_path = state$selected_path
+    selected_path = state$selected_path,
+    navigate_to = state$navigate_to
   )
   updateInput(input, output, session, uploaded_inputs = import$inputs_to_restore)
 

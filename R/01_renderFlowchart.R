@@ -21,22 +21,58 @@ renderFlowchart <- function(graph) {
   )
 }
 
+# Calls a function of the `tracer-network` JavaScript dependency. The
+# dependency is added to the page here as well, so the helpers also work in
+# apps that do not use `mod_network_ui()`; the call waits until the script is
+# available. Arguments must already be JSON-encoded.
+.tracer_run_network_js <- function(fn, ...) {
+  session <- shiny::getDefaultReactiveDomain()
+  if (!is.null(session)) {
+    shiny::insertUI("head", "beforeEnd", .tracer_network_dependency(),
+      immediate = TRUE, session = session
+    )
+  }
+  call <- paste0(fn, "(", paste(c(...), collapse = ", "), ");")
+  shinyjs::runjs(paste0(
+    "(function run() {",
+    " if (typeof ", fn, " === 'function') { ", call, " } else { setTimeout(run, 50); }",
+    " })();"
+  ))
+}
+
 #' Report edge clicks to Shiny
 #'
 #' DiagrammeR only reports node clicks, so edge clicks are forwarded from the
 #' rendered SVG as `inputId`, holding the Graphviz edge title (for example
-#' `1->2`).
+#' `1->2`). Inside the Network module, the payload also contains the `render`
+#' token of the graph that was clicked.
 #'
 #' @param outputId Graph container ID, including any Shiny module namespace
 #' @param inputId Namespaced Shiny input ID that receives the click
 #' @export
 initialize_edge_clicks <- function(outputId, inputId) {
-  selector <- jsonlite::toJSON(paste0("#", outputId, " .edge"), auto_unbox = TRUE)
+  output_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
   input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
-  shinyjs::runjs(paste0('
-  $(document).off("click.tracerEdge", ', selector, ').on("click.tracerEdge", ', selector, ', function() {
-    Shiny.setInputValue(', input_id, ', {title: $(this).children("title").text()}, {priority: "event"});
-  });'))
+  .tracer_run_network_js("traceRInitializeEdgeClicks", output_id, input_id)
+}
+
+# Forwards node clicks and double-clicks inside `outputId` to `inputId` as
+# `{action, title, render}`. Listeners use the capture phase because panzoom
+# stops double-click propagation on the graph container. Pointer movements
+# beyond a small threshold (panning) are not reported. Capsule nodes listed in
+# the container's `data-tracer-capsules` get the `tracer-graph-capsule` class,
+# clicks highlight the selected graph element, and double-clicks on capsules
+# are not passed on to panzoom.
+.tracer_initialize_node_events <- function(outputId, inputId) {
+  container_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
+  input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
+  .tracer_run_network_js("traceRInitializeNodeEvents", container_id, input_id)
+}
+
+.tracer_initialize_open_capsule_events <- function(outputId, inputId) {
+  output_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
+  input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
+  .tracer_run_network_js("traceRInitializeOpenCapsuleEvents", output_id, input_id)
 }
 
 #' Initialize panzoom
@@ -44,60 +80,6 @@ initialize_edge_clicks <- function(outputId, inputId) {
 #' @param outputId Graph output ID, including any Shiny module namespace
 #' @export
 initialize_graph_zooming <- function(outputId = "flowchart") {
-  selector <- jsonlite::toJSON(paste0("#", outputId), auto_unbox = TRUE)
-  shinyjs::runjs(paste0('
-  var graphSelector = ', selector, ';
-  function initializePanzoom() {
-  var element = document.querySelector(graphSelector + " svg");
-
-  if (element && element.tagName.toLowerCase() === "svg") {
-    // Check if panzoom is already initialized
-    if (!element.__panzoomInitialized) {
-      panzoom(element, {
-        bounds: true,
-        boundsPadding: 0.1
-      });
-      element.__panzoomInitialized = true; // Mark this SVG as initialized
-    }
-  }
-}
-
-function observeGraphContainer(targetNode) {
-  var observer = new MutationObserver(function (mutationsList) {
-    for (var mutation of mutationsList) {
-      if (mutation.type === "childList") {
-        initializePanzoom();
-      }
-    }
-  });
-
-  observer.observe(targetNode, {
-    childList: true,
-    subtree: true
-  });
-}
-
-function setupGraphObserver() {
-  var targetNode = document.querySelector(graphSelector);
-  if (targetNode) {
-    observeGraphContainer(targetNode);
-    initializePanzoom();
-    return;
-  }
-
-  var bodyObserver = new MutationObserver(function () {
-    var targetNode = document.querySelector(graphSelector);
-    if (!targetNode) return;
-    bodyObserver.disconnect();
-    observeGraphContainer(targetNode);
-    initializePanzoom();
-  });
-  bodyObserver.observe(document.body, {
-    childList: true,
-    subtree: true
-  });
-}
-
-setupGraphObserver();
-'))
+  output_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
+  .tracer_run_network_js("traceRInitializeGraphZooming", output_id)
 }

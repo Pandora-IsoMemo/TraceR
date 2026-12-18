@@ -32,14 +32,40 @@ displayNodeId <- function(input, output, outputId, graph = NULL) {
 }
 
 .tracer_node_click_message <- function(graph, clicked_id) {
-  if (!is.null(graph)) {
-    nodes <- DiagrammeR::get_node_df(graph)
-    node_index <- match(as.character(clicked_id), as.character(nodes$id))
-    if (!is.na(node_index) && "tracer_id" %in% names(nodes)) {
-      clicked_id <- nodes$tracer_id[[node_index]]
-    }
-  }
+  element <- .tracer_graph_node_element(graph, clicked_id)
+  if (!is.null(element)) clicked_id <- element$id
   paste0("You clicked the node, which has the ID ", clicked_id, ".")
+}
+
+# Resolves a DiagrammeR graph node ID (the SVG node title) to its canonical
+# TraceR ID and type, or NULL if the graph has no such node.
+.tracer_graph_node_element <- function(graph, graph_id) {
+  if (is.null(graph) || is.null(graph_id) || length(graph_id) != 1L ||
+      is.na(graph_id)) {
+    return(NULL)
+  }
+  nodes <- graph$nodes_df
+  if (!all(c("tracer_id", "tracer_type") %in% names(nodes))) return(NULL)
+  index <- match(as.character(graph_id), as.character(nodes$id))
+  if (is.na(index)) return(NULL)
+  list(
+    graph_id = nodes$id[[index]],
+    id = nodes$tracer_id[[index]],
+    type = nodes$tracer_type[[index]]
+  )
+}
+
+# Returns `capsule_id` if it is an existing capsule directly owned by `path` in
+# `network`, otherwise NULL. Used before graph-based navigation.
+.tracer_graph_navigation_target <- function(network, path, capsule_id) {
+  if (!inherits(network, "tracer_network") ||
+      !is.character(capsule_id) || length(capsule_id) != 1L || is.na(capsule_id) ||
+      !capsule_id %in% tracer_network_paths(network) ||
+      identical(capsule_id, .tracer_network_root) ||
+      !identical(.tracer_network_owner(capsule_id), path)) {
+    return(NULL)
+  }
+  capsule_id
 }
 
 # `title` is the Graphviz edge title, for example "1->2".

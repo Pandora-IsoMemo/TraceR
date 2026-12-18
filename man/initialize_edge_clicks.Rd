@@ -14,5 +14,6 @@ initialize_edge_clicks(outputId, inputId)
 \description{
 DiagrammeR only reports node clicks, so edge clicks are forwarded from the
 rendered SVG as \code{inputId}, holding the Graphviz edge title (for example
-\code{1->2}).
+\code{1->2}). Inside the Network module, the payload also contains the \code{render}
+token of the graph that was clicked.
 }

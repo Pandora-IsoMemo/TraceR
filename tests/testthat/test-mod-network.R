@@ -13,8 +13,10 @@ test_that("Network module derives its graph from the shared canonical network", 
       expect_true(any(graph()$global_attrs$attr == "layout" & graph()$global_attrs$value == "dot"))
       expect_match(output$flowchart_container$html, "html-widget-output", fixed = TRUE)
 
-      session$setInputs(flowchart_click = list(id = 1))
-      expect_match(output$clickMessage, "Root.N1", fixed = TRUE)
+      session$setInputs(flowchart_node_event = list(
+        action = "click", title = "1", render = rendered_graph()$render
+      ))
+      expect_match(output$clickMessage$html, "Root.N1", fixed = TRUE)
 
       changed_data <- shared_network()$data
       changed_data$Label[1] <- "Revised question"
@@ -45,12 +47,30 @@ test_that("Network UI uses its module namespace", {
     mod_network_ui("network")
   )
   html <- htmltools::renderTags(ui)$html
+  dependencies <- htmltools::findDependencies(ui)
+  network_dependency <- Filter(
+    function(dependency) identical(dependency$name, "tracer-network"),
+    dependencies
+  )
 
+  expect_length(network_dependency, 1L)
+  resolved_dependency <- htmltools::resolveDependencies(network_dependency)[[1]]
+  expect_true(file.exists(file.path(resolved_dependency$src$file, "network.js")))
+  expect_true(file.exists(file.path(resolved_dependency$src$file, "network.css")))
   expect_match(html, 'id="sidebar-generate_example"', fixed = TRUE)
   expect_false(grepl("sidebar-download_inputs", html, fixed = TRUE))
   expect_false(grepl("Download JSON", html, fixed = TRUE))
   expect_false(grepl("Download Signed JSON", html, fixed = TRUE))
   expect_match(html, 'id="network-label_format"', fixed = TRUE)
+  expect_match(
+    html,
+    '<div class="tracer-graph-selection-bar" role="status" aria-live="polite" aria-atomic="true">',
+    fixed = TRUE
+  )
+  expect_true(
+    regexpr('id="network-clickMessage"', html, fixed = TRUE) <
+      regexpr('id="network-flowchart_container"', html, fixed = TRUE)
+  )
   expect_match(html, 'id="network-show_node_labels"', fixed = TRUE)
   expect_match(html, 'id="network-show_edge_counts"', fixed = TRUE)
   expect_match(html, 'id="network-reset_visualization"', fixed = TRUE)
@@ -121,6 +141,164 @@ test_that("network visualization settings do not change the canonical network or
       expect_null(graph())
       expect_match(output$visualization_status$html, "node_size", fixed = TRUE)
       expect_identical(shared_network()$data, original_data)
+    }
+  )
+})
+
+node_event <- function(action, title, render) {
+  list(action = action, title = as.character(title), render = render)
+}
+
+graph_node_id <- function(graph, tracer_id) {
+  nodes <- DiagrammeR::get_node_df(graph)
+  nodes$id[nodes$tracer_id == tracer_id]
+}
+
+test_that("graph interactions request navigation only into current child capsules", {
+  network <- createExampleTracerNetwork()
+  original_data <- network$data
+  shared_network <- shiny::reactiveVal(network)
+  selected_path <- shiny::reactiveVal("Root")
+  requests <- character()
+  navigate_to <- function(path) {
+    requests <<- c(requests, path)
+    selected_path(path)
+  }
+
+  shiny::testServer(
+    mod_network_server,
+    args = list(
+      current_network = shared_network,
+      selected_path = selected_path,
+      navigate_to = navigate_to
+    ),
+    {
+      expect_match(output$clickMessage$html, "Double-click a capsule to open it", fixed = TRUE)
+      expect_match(output$flowchart_container$html, 'data-tracer-capsules="[&quot;4&quot;]"', fixed = TRUE)
+
+      root_render <- rendered_graph()$render
+      capsule <- graph_node_id(graph(), "Root.C1")
+      node <- graph_node_id(graph(), "Root.N1")
+
+      session$setInputs(flowchart_node_event = node_event("dblclick", node, root_render))
+      session$setInputs(flowchart_node_event = node_event("dblclick", "999", root_render))
+      session$setInputs(flowchart_edge_click = list(title = "1->2", render = root_render))
+      expect_length(requests, 0L)
+      expect_match(output$clickMessage$html, "the edge, which has the ID Root.E1", fixed = TRUE)
+      expect_false(grepl("Open", output$clickMessage$html, fixed = TRUE))
+
+      session$setInputs(flowchart_node_event = node_event("click", node, root_render))
+      expect_match(output$clickMessage$html, "the node, which has the ID Root.N1", fixed = TRUE)
+      expect_false(grepl("Open", output$clickMessage$html, fixed = TRUE))
+
+      session$setInputs(flowchart_node_event = node_event("click", capsule, root_render))
+      expect_match(output$clickMessage$html, "the capsule, which has the ID Root.C1", fixed = TRUE)
+      expect_match(output$clickMessage$html, "Open Root.C1", fixed = TRUE)
+      expect_length(requests, 0L)
+
+      session$setInputs(flowchart_node_event = node_event("dblclick", capsule, root_render))
+      expect_identical(requests, "Root.C1")
+      expect_identical(selected_path(), "Root.C1")
+      expect_false(grepl("Open Root.C1", output$clickMessage$html, fixed = TRUE))
+
+      # Delayed events and stale Open requests from the root graph are ignored,
+      # even though graph ID 4 exists again at the new level.
+      session$setInputs(flowchart_node_event = node_event("dblclick", capsule, root_render))
+      session$setInputs(open_capsule_event = list(id = "Root.C1", render = root_render))
+      session$setInputs(flowchart_edge_click = list(title = "1->2", render = root_render))
+      expect_identical(requests, "Root.C1")
+      expect_match(output$clickMessage$html, "Root.C1", fixed = TRUE)
+
+      child_render <- rendered_graph()$render
+      nested <- graph_node_id(graph(), "Root.C1.C2")
+      session$setInputs(flowchart_node_event = node_event("click", nested, child_render))
+      expect_match(output$clickMessage$html, "Open Root.C1.C2", fixed = TRUE)
+      expect_match(output$clickMessage$html, "action-button", fixed = TRUE)
+      expect_match(output$clickMessage$html, sprintf('data-tracer-open-render="%s"', child_render), fixed = TRUE)
+
+      # Open is bound to the capsule and render on the button, not to the
+      # latest selection: selecting another element first does not change it.
+      session$setInputs(flowchart_node_event = node_event("click", graph_node_id(graph(), "Root.C1.N1"), child_render))
+      session$setInputs(open_capsule_event = list(id = "Root.C1.N1", render = child_render))
+      session$setInputs(open_capsule_event = list(id = "Root.C1.C2", render = "stale"))
+      expect_identical(requests, "Root.C1")
+      session$setInputs(open_capsule_event = list(id = "Root.C1.C2", render = child_render))
+      expect_identical(requests, c("Root.C1", "Root.C1.C2"))
+      expect_identical(selected_path(), "Root.C1.C2")
+
+      # Sidebar-style navigation back to Root invalidates the nested graph.
+      nested_render <- rendered_graph()$render
+      selected_path("Root")
+      session$flushReact()
+      session$setInputs(flowchart_node_event = node_event("dblclick", "1", nested_render))
+      expect_identical(requests, c("Root.C1", "Root.C1.C2"))
+
+      expect_identical(shared_network()$data, original_data)
+    }
+  )
+})
+
+test_that("graph navigation is independent of appearance and works for empty capsules", {
+  network <- new_tracer_network(app_rows(
+    c("Root.N1", "Root.Empty"), c("node", "capsule")
+  ))
+  shared_network <- shiny::reactiveVal(network)
+  selected_path <- shiny::reactiveVal("Root")
+  requests <- character()
+
+  shiny::testServer(
+    mod_network_server,
+    args = list(
+      current_network = shared_network,
+      selected_path = selected_path,
+      navigate_to = function(path) {
+        requests <<- c(requests, path)
+        selected_path(path)
+      }
+    ),
+    {
+      appearance <- utils::modifyList(.tracer_graph_visualization_defaults(), list(
+        show_capsule_labels = FALSE,
+        capsule_fillcolor = "#E3F0FB",
+        capsule_bordercolor = "#386FA4"
+      ))
+      do.call(session$setInputs, c(appearance, list(label_format = "LocalID")))
+      nodes <- DiagrammeR::get_node_df(graph())
+      capsule <- nodes$id[nodes$tracer_type == "capsule"]
+      expect_identical(nodes$label[nodes$id == capsule], " ")
+
+      session$setInputs(flowchart_node_event = node_event("dblclick", capsule, rendered_graph()$render))
+      expect_identical(requests, "Root.Empty")
+      expect_equal(nrow(graph()$nodes_df), 0L)
+      expect_match(output$flowchart_container$html, "html-widget-output", fixed = TRUE)
+      expect_false(input$show_capsule_labels)
+      expect_identical(input$label_format, "LocalID")
+
+      # Unavailable graphs cannot be used for navigation.
+      selected_path("Root")
+      session$flushReact()
+      render <- rendered_graph()$render
+      session$setInputs(capsule_width = 99)
+      expect_null(graph())
+      session$setInputs(flowchart_node_event = node_event("dblclick", capsule, render))
+      expect_identical(requests, "Root.Empty")
+    }
+  )
+})
+
+test_that("graph capsule navigation is disabled without a navigation action", {
+  shiny::testServer(
+    mod_network_server,
+    args = list(current_network = shiny::reactiveVal(createExampleTracerNetwork())),
+    {
+      expect_match(output$flowchart_container$html, 'data-tracer-capsules="[]"', fixed = TRUE)
+      expect_null(output$clickMessage$html)
+      capsule <- graph_node_id(graph(), "Root.C1")
+      session$setInputs(flowchart_node_event = node_event("click", capsule, rendered_graph()$render))
+      expect_match(output$clickMessage$html, "Root.C1", fixed = TRUE)
+      expect_false(grepl("Open", output$clickMessage$html, fixed = TRUE))
+      session$setInputs(flowchart_node_event = node_event("dblclick", capsule, rendered_graph()$render))
+      expect_true(inherits(graph(), "dgr_graph"))
     }
   )
 })
