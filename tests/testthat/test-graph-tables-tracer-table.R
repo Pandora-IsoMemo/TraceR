@@ -303,7 +303,25 @@ test_that("visualization styling changes appearance but preserves graph metadata
       DiagrammeR::render_graph(make_diagrammer_graph(graph_tables), as_svg = TRUE)
     )
   }
-  expect_identical(build_svg(tables), build_svg(styled))
+  is_capsule <- tables$nodes$tracer_type == "capsule"
+  expect_equal(styled$nodes$fontsize, rep(defaults$node_fontsize, nrow(tables$nodes)))
+  expect_equal(styled$nodes$width, ifelse(is_capsule, defaults$capsule_width, defaults$node_size))
+  expect_equal(styled$nodes$height, ifelse(is_capsule, defaults$capsule_height, defaults$node_size))
+  expect_equal(styled$edges$fontsize, rep(defaults$edge_fontsize, nrow(tables$edges)))
+  expect_equal(styled$edges$labelfontsize, rep(defaults$edge_fontsize, nrow(tables$edges)))
+
+  default_svg <- build_svg(styled)
+  expect_match(default_svg, 'font-size="14.00"', fixed = TRUE)
+  expect_false(grepl('font-size="10.00"', default_svg, fixed = TRUE))
+  expect_false(grepl('font-size="8.00"', default_svg, fixed = TRUE))
+
+  # Changing one control must not alter the other elements' configured appearance
+  one_changed <- defaults
+  one_changed$node_fontsize <- 18
+  partial <- .tracer_apply_graph_visualization(tables, one_changed)
+  expect_equal(partial$nodes$fontsize, ifelse(is_capsule, defaults$capsule_fontsize, 18))
+  expect_equal(partial$edges$fontsize, styled$edges$fontsize)
+  expect_equal(partial$nodes$width, styled$nodes$width)
 
   custom <- defaults
   custom$show_node_labels <- FALSE

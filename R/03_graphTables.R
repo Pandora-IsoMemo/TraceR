@@ -109,25 +109,15 @@ as.graph_tables <- function(x, ...) {
   nodes$fillcolor <- toupper(ifelse(is_capsule, settings$capsule_fillcolor, settings$node_fillcolor))
   nodes$color <- toupper(ifelse(is_capsule, settings$capsule_bordercolor, settings$node_bordercolor))
   nodes$fixedsize <- rep("false", nrow(nodes))
-  defaults <- .tracer_graph_visualization_defaults()
-  if (settings$node_fontsize != defaults$node_fontsize ||
-      settings$capsule_fontsize != defaults$capsule_fontsize) {
-    nodes$fontsize <- ifelse(is_capsule, settings$capsule_fontsize, settings$node_fontsize)
-  }
-  if (settings$node_size != defaults$node_size ||
-      settings$capsule_width != defaults$capsule_width ||
-      settings$capsule_height != defaults$capsule_height) {
-    nodes$width <- ifelse(is_capsule, settings$capsule_width, settings$node_size)
-    nodes$height <- ifelse(is_capsule, settings$capsule_height, settings$node_size)
-  }
+  nodes$fontsize <- ifelse(is_capsule, settings$capsule_fontsize, settings$node_fontsize)
+  nodes$width <- ifelse(is_capsule, settings$capsule_width, settings$node_size)
+  nodes$height <- ifelse(is_capsule, settings$capsule_height, settings$node_size)
 
   edges <- graph_tables$edges
   if (!settings$show_edge_labels) edges$label[] <- " "
   if (!settings$show_edge_counts) edges$headlabel[] <- NA_character_
-  if (settings$edge_fontsize != defaults$edge_fontsize) {
-    edges$fontsize <- rep(settings$edge_fontsize, nrow(edges))
-    edges$labelfontsize <- rep(settings$edge_fontsize, nrow(edges))
-  }
+  edges$fontsize <- rep(settings$edge_fontsize, nrow(edges))
+  edges$labelfontsize <- rep(settings$edge_fontsize, nrow(edges))
 
   list(nodes = nodes, edges = edges)
 }
