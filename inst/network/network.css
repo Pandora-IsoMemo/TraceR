@@ -19,6 +19,88 @@
   width: 100%;
 }
 
+.tracer-graph-toolbar > .shiny-input-container {
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.tracer-graph-toolbar .checkbox {
+  margin-top: 0;
+}
+
+.tracer-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em 1em;
+  padding: 0.35em 0.6em;
+  margin: 0.25em 0 0.5em;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fafafa;
+  font-size: 0.9em;
+}
+
+.tracer-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  white-space: nowrap;
+}
+
+.tracer-legend-node,
+.tracer-legend-capsule {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  border: 1.5px solid #555;
+  background: #fff;
+}
+
+.tracer-legend-node {
+  border-radius: 50%;
+}
+
+.tracer-legend-capsule {
+  width: 1.15em;
+  border-radius: 0.3em;
+}
+
+.tracer-legend-node.tracer-legend-external,
+.tracer-legend-capsule.tracer-legend-external {
+  border-color: #777;
+  border-style: dashed;
+  background: #f2f2f2;
+}
+
+.tracer-legend-edge {
+  position: relative;
+  display: inline-block;
+  width: 1.4em;
+  border-top: 2px solid #555;
+}
+
+.tracer-legend-edge::after {
+  position: absolute;
+  top: -0.27em;
+  right: -0.02em;
+  width: 0;
+  height: 0;
+  border-top: 0.22em solid transparent;
+  border-bottom: 0.22em solid transparent;
+  border-left: 0.35em solid #555;
+  content: "";
+}
+
+.tracer-legend-edge.tracer-legend-external {
+  border-top-style: dashed;
+  border-top-color: #777;
+}
+
+.tracer-legend-edge.tracer-legend-external::after {
+  border-left-color: #777;
+}
+
 .tracer-graph-body {
   display: flex;
   align-items: flex-start;

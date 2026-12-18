@@ -33,8 +33,13 @@ displayNodeId <- function(input, output, outputId, graph = NULL) {
 
 .tracer_node_click_message <- function(graph, clicked_id) {
   element <- .tracer_graph_node_element(graph, clicked_id)
-  if (!is.null(element)) clicked_id <- element$id
-  paste0("You clicked the node, which has the ID ", clicked_id, ".")
+  if (!is.null(element)) {
+    clicked_id <- element$id
+    qualifier <- if (isTRUE(element$external)) " (external reference)" else ""
+  } else {
+    qualifier <- ""
+  }
+  paste0("You clicked the node", qualifier, ", which has the ID ", clicked_id, ".")
 }
 
 # Resolves a DiagrammeR graph node ID (the SVG node title) to its canonical
@@ -51,14 +56,17 @@ displayNodeId <- function(input, output, outputId, graph = NULL) {
   list(
     graph_id = nodes$id[[index]],
     id = nodes$tracer_id[[index]],
-    type = nodes$tracer_type[[index]]
+    type = nodes$tracer_type[[index]],
+    external = "tracer_external" %in% names(nodes) &&
+      isTRUE(nodes$tracer_external[[index]])
   )
 }
 
 # Returns `capsule_id` if it is an existing capsule directly owned by `path` in
 # `network`, otherwise NULL. Used before graph-based navigation.
-.tracer_graph_navigation_target <- function(network, path, capsule_id) {
+.tracer_graph_navigation_target <- function(network, path, capsule_id, external = FALSE) {
   if (!inherits(network, "tracer_network") ||
+      isTRUE(external) ||
       !is.character(capsule_id) || length(capsule_id) != 1L || is.na(capsule_id) ||
       !capsule_id %in% tracer_network_paths(network) ||
       identical(capsule_id, .tracer_network_root) ||
@@ -81,12 +89,15 @@ displayNodeId <- function(input, output, outputId, graph = NULL) {
   if (length(index) == 0L) return(fallback)
   index <- index[[1L]]
   ids <- strsplit(edges$tracer_edge_ids[[index]], "\n", fixed = TRUE)[[1L]]
+  external <- "tracer_external" %in% names(edges) &&
+    isTRUE(edges$tracer_external[[index]])
+  qualifier <- if (external) " (external connection)" else ""
   if (length(ids) > 1L) {
     paste0(
       "You clicked an aggregated edge representing ", length(ids),
-      " edges: ", paste(ids, collapse = ", "), "."
+      " edges", qualifier, ": ", paste(ids, collapse = ", "), "."
     )
   } else {
-    paste0("You clicked the edge, which has the ID ", ids, ".")
+    paste0("You clicked the edge", qualifier, ", which has the ID ", ids, ".")
   }
 }

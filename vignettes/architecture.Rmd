@@ -156,6 +156,14 @@ but incomplete content may be restored and reported, without automatically Save.
 Pure JSON functions check structure only; Shiny coordinators enforce content
 policy. Do not silently make the pure functions stricter than this contract.
 
+With external connections disabled, the Network module keeps its selected-level
+graph validation behavior. When enabled, relevant cross-boundary candidate
+edges are checked against canonical validation issues and endpoint resolution;
+invalid candidates are omitted and shown in an explicit warning while the valid
+local graph remains available. Ambiguous or unresolved references never create
+graph nodes. Validation issues in other known hierarchy levels do not block the
+selected graph, while existing network-wide structural issues remain blocking.
+
 ## DT updates and import event sequencing
 
 DT uses no pagination, horizontal scrolling, and a 400px scroll viewport.
@@ -199,11 +207,35 @@ remain separate. Aggregate metadata retains the edge count and underlying edge
 IDs. After projection and aggregation, a style-only helper applies the Network
 tab's visualization settings to the derived node and edge tables. It does not
 change identities, endpoints, aggregation metadata, or the canonical network.
-The settings are module inputs, not fields on `tracer_network` or graph data.
-They are captured with the root inputs for DataTools session downloads and
-restored when matching input IDs are present; older sessions omit them and thus
-leave current settings unchanged. Network ZIP and table JSON formats are
-unaffected.
+
+The optional **Show external connections** setting extends only the derived
+graph. Subnetwork membership uses case-folded canonical hierarchy components,
+not a raw string-prefix test, and excludes the selected capsule's own row.
+When enabled, edges with exactly one endpoint inside the selected subnetwork
+are considered; internal endpoints use the existing capsule projection, while
+external endpoints resolve to their actual canonical node or capsule. External
+elements are deduplicated by canonical ID, and parallel connections are
+aggregated by ordered resolved graph endpoints. Connections with both endpoints
+outside are ignored, and external elements' other edges are not recursively
+included. The root level adds no external representations.
+
+The derived `tracer_external` logical metadata distinguishes external node and
+edge representations without introducing canonical element types or rows.
+`tracer_id`, `tracer_type`, `tracer_unique_identifier`, `tracer_count`, and
+`tracer_edge_ids` continue to resolve to their original canonical records.
+Styling is applied after projection: external node/capsule shapes remain circle
+and rounded box, respectively, while neutral gray fills and dashed borders
+distinguish them; external connections are dashed. Internal appearance settings
+do not override the neutral external colors. Canonical edge ownership remains
+the LCA, independently of where an edge is graphically represented. Network
+ZIP and table JSON formats are unaffected.
+
+The settings are module inputs, not fields on `tracer_network` or canonical
+graph data. They are captured with the root inputs for DataTools session
+downloads and restored when matching input IDs are present; older sessions
+without a setting leave the current value unchanged. The new
+external-connection setting defaults to FALSE and is included in visualization
+reset.
 
 The Network module constructs a directed graph using dot and rankdir TB. It
 removes the widget for invalid network or visualization settings, reports
@@ -217,8 +249,13 @@ Graph clicks are bridged by `initialize_edge_clicks()` and an internal node
 event handler. Each `graph()` recomputation increments a render token stored on
 the canvas (`data-tracer-render`), and every event carries that token plus the
 SVG `<title>` (the numeric DiagrammeR ID). The server ignores events whose token
-is stale, then resolves the ID to `tracer_id`/`tracer_type` through the current
-graph's node table. Node listeners run in the capture phase so that panzoom does
+is stale, then resolves the ID to `tracer_id`/`tracer_type` and external status
+through the current graph's node table. External node and capsule clicks still
+report their canonical IDs; aggregated external-edge clicks report all
+underlying canonical edge IDs. Only internal capsules are included in
+`data-tracer-capsules` and accepted by the server's direct-child navigation
+check, so external capsule references cannot receive navigation styling or be
+opened. Node listeners run in the capture phase so that panzoom does
 not turn a capsule double-click into a zoom, and pointer movements beyond a few
 pixels count as drags rather than clicks. Navigation requests are validated
 (the target must be a direct child capsule of the selected path) and passed to

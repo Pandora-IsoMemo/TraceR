@@ -73,6 +73,9 @@ test_that("Network UI uses its module namespace", {
   )
   expect_match(html, 'id="network-show_node_labels"', fixed = TRUE)
   expect_match(html, 'id="network-show_edge_counts"', fixed = TRUE)
+  expect_match(html, 'id="network-show_external_connections"', fixed = TRUE)
+  expect_match(html, "Show external connections", fixed = TRUE)
+  expect_match(html, "External connection", fixed = TRUE)
   expect_match(html, 'id="network-reset_visualization"', fixed = TRUE)
   expect_match(html, "Path.LocalID: Label", fixed = TRUE)
   expect_match(
@@ -299,6 +302,110 @@ test_that("graph capsule navigation is disabled without a navigation action", {
       expect_false(grepl("Open", output$clickMessage$html, fixed = TRUE))
       session$setInputs(flowchart_node_event = node_event("dblclick", capsule, rendered_graph()$render))
       expect_true(inherits(graph(), "dgr_graph"))
+    }
+  )
+})
+
+test_that("external connection toggles re-render safely and external capsules cannot navigate", {
+  network <- external_connections_network()
+  original_data <- network$data
+  shared_network <- shiny::reactiveVal(network)
+  selected_path <- shiny::reactiveVal("Root.C1")
+  requests <- character()
+
+  shiny::testServer(
+    mod_network_server,
+    args = list(
+      current_network = shared_network,
+      selected_path = selected_path,
+      navigate_to = function(path) {
+        requests <<- c(requests, path)
+        selected_path(path)
+      }
+    ),
+    {
+      expect_false(isTRUE(input$show_external_connections))
+      expect_false(any(DiagrammeR::get_node_df(graph())$tracer_external))
+      local_render <- rendered_graph()$render
+
+      session$setInputs(show_external_connections = TRUE)
+      session$flushReact()
+      external_graph <- graph()
+      extended_render <- rendered_graph()$render
+      expect_false(identical(local_render, extended_render))
+      nodes <- DiagrammeR::get_node_df(external_graph)
+      external_capsule <- graph_node_id(external_graph, "Root.C3")
+      internal_capsule <- graph_node_id(external_graph, "Root.C1.C2")
+      expect_true(nodes$tracer_external[nodes$id == external_capsule])
+      expect_false(nodes$tracer_external[nodes$id == internal_capsule])
+
+      selected_path("Root.C1.C2")
+      session$flushReact()
+      expect_true(isTRUE(input$show_external_connections))
+      expect_true("Root.N0" %in% DiagrammeR::get_node_df(graph())$tracer_id)
+      selected_path("Root.C1")
+      session$flushReact()
+      expect_true(isTRUE(input$show_external_connections))
+      extended_render <- rendered_graph()$render
+
+      canvas_html <- output$flowchart_container$html
+      capsules_json <- regmatches(
+        canvas_html,
+        regexpr('(?<=data-tracer-capsules=")[^"]+', canvas_html, perl = TRUE)
+      )
+      capsules <- jsonlite::fromJSON(gsub("&quot;", '"', capsules_json, fixed = TRUE))
+      expect_identical(capsules, as.character(internal_capsule))
+      expect_false(external_capsule %in% capsules)
+
+      session$setInputs(flowchart_node_event = node_event("click", external_capsule, extended_render))
+      expect_match(output$clickMessage$html, "capsule (external reference)", fixed = TRUE)
+      expect_match(output$clickMessage$html, "ID Root.C3", fixed = TRUE)
+      expect_false(grepl("Open", output$clickMessage$html, fixed = TRUE))
+      session$setInputs(flowchart_node_event = node_event("dblclick", external_capsule, extended_render))
+      session$setInputs(open_capsule_event = list(id = "Root.C3", render = extended_render))
+      expect_length(requests, 0L)
+
+      external_edge <- DiagrammeR::get_edge_df(external_graph)
+      aggregate <- which(external_edge$tracer_edge_ids == "Root.E4\nRoot.E5")
+      session$setInputs(flowchart_edge_click = list(
+        title = paste(external_edge$from[[aggregate]], external_edge$to[[aggregate]], sep = "->"),
+        render = extended_render
+      ))
+      expect_match(output$clickMessage$html, "Root.E4, Root.E5", fixed = TRUE)
+      expect_match(output$clickMessage$html, "external connection", fixed = TRUE)
+
+      # A prior render event cannot resolve against the graph after a visibility change.
+      session$setInputs(flowchart_node_event = node_event("click", "1", local_render))
+      expect_match(output$clickMessage$html, "Root.E4, Root.E5", fixed = TRUE)
+      session$setInputs(show_external_connections = FALSE)
+      session$flushReact()
+      expect_false(any(DiagrammeR::get_node_df(graph())$tracer_external))
+      expect_false(any(DiagrammeR::get_node_df(graph())$tracer_id == "Root.N0"))
+      expect_identical(shared_network()$data, original_data)
+      expect_identical(selected_path(), "Root.C1")
+      expect_length(requests, 0L)
+    }
+  )
+})
+
+test_that("relevant invalid external edges are omitted with visible feedback", {
+  network <- external_connections_network()
+  network$data$From[network$data$ID == "Root.E1"] <- "Root.Missing"
+  shared_network <- shiny::reactiveVal(network)
+
+  shiny::testServer(
+    mod_network_server,
+    args = list(
+      current_network = shared_network,
+      selected_path = shiny::reactive("Root.C1")
+    ),
+    {
+      session$setInputs(show_external_connections = TRUE)
+      session$flushReact()
+      expect_false(is.null(graph()))
+      expect_match(output$external_status$html, "Root.E1", fixed = TRUE)
+      expect_false("Root.E1" %in% DiagrammeR::get_edge_df(graph())$tracer_id)
+      expect_true("Root.C1.N1" %in% DiagrammeR::get_node_df(graph())$tracer_id)
     }
   )
 })

@@ -29,6 +29,7 @@ as.graph_tables <- function(x, ...) {
     show_capsule_labels = TRUE,
     show_edge_labels = TRUE,
     show_edge_counts = TRUE,
+    show_external_connections = FALSE,
     node_fontsize = 14,
     capsule_fontsize = 14,
     edge_fontsize = 14,
@@ -45,7 +46,11 @@ as.graph_tables <- function(x, ...) {
 .tracer_graph_visualization_settings <- function(settings = list()) {
   defaults <- .tracer_graph_visualization_defaults()
   values <- lapply(names(defaults), function(name) {
-    if (name %in% names(settings)) settings[[name]] else defaults[[name]]
+    if (name %in% names(settings) && !is.null(settings[[name]])) {
+      settings[[name]]
+    } else {
+      defaults[[name]]
+    }
   })
   stats::setNames(values, names(defaults))
 }
@@ -56,7 +61,7 @@ as.graph_tables <- function(x, ...) {
 
   logical_names <- c(
     "show_node_labels", "show_capsule_labels",
-    "show_edge_labels", "show_edge_counts"
+    "show_edge_labels", "show_edge_counts", "show_external_connections"
   )
   valid_logical <- vapply(logical_names, function(name) {
     value <- settings[[name]]
@@ -118,8 +123,31 @@ as.graph_tables <- function(x, ...) {
   if (!settings$show_edge_counts) edges$headlabel[] <- NA_character_
   edges$fontsize <- rep(settings$edge_fontsize, nrow(edges))
   edges$labelfontsize <- rep(settings$edge_fontsize, nrow(edges))
+  edges$color <- rep("black", nrow(edges))
+  if ("tracer_external" %in% names(nodes)) {
+    external_nodes <- !is.na(nodes$tracer_external) & nodes$tracer_external
+    if (any(external_nodes)) {
+      nodes$fillcolor[external_nodes] <- "#F2F2F2"
+      nodes$color[external_nodes] <- "#777777"
+      nodes$style[external_nodes] <- ifelse(
+        nodes$tracer_type[external_nodes] == "capsule",
+        "rounded,dashed,filled",
+        "dashed,filled"
+      )
+    }
+  }
+  if ("tracer_external" %in% names(edges)) {
+    external_edges <- !is.na(edges$tracer_external) & edges$tracer_external
+    if (any(external_edges)) {
+      edges$style <- rep("solid", nrow(edges))
+      edges$style[external_edges] <- "dashed"
+      edges$color[external_edges] <- "#777777"
+    }
+  }
 
-  list(nodes = nodes, edges = edges)
+  result <- list(nodes = nodes, edges = edges)
+  attr(result, "external_issues") <- attr(graph_tables, "external_issues")
+  result
 }
 
 #' Convert a `tracer_table` to DiagrammeR graph tables
@@ -275,8 +303,14 @@ as.graph_tables.tracer_table <- function(
 .tracer_graph_tables_for_network <- function(
   network,
   path,
-  label_format = .tracer_graph_default_label_format
+  label_format = .tracer_graph_default_label_format,
+  show_external_connections = FALSE
 ) {
+  if (!is.logical(show_external_connections) ||
+      length(show_external_connections) != 1L ||
+      is.na(show_external_connections)) {
+    stop("'show_external_connections' must be a single non-missing logical value.", call. = FALSE)
+  }
   path <- .tracer_network_resolve_path(network, path)
   validation <- validate_tracer_network(network)
   selected_issues <- function(issues) {
@@ -304,16 +338,87 @@ as.graph_tables.tracer_table <- function(
     .tracer_id_key(owners) == .tracer_id_key(path) &
       !is.na(data$Type) & data$Type %in% c("node", "capsule")
   )
-  edge_rows <- which(
+  local_edge_rows <- which(
     .tracer_id_key(owners) == .tracer_id_key(path) &
       !is.na(data$Type) & data$Type == "edge"
   )
-  project_endpoint <- function(reference) {
-    endpoint <- .tracer_network_endpoint_owner(network, reference)
-    .tracer_network_project_endpoint(endpoint$id, path)
+  is_inside <- function(id) {
+    if (!is.character(id) || length(id) != 1L || is.na(id)) return(FALSE)
+    !.tracer_id_equal(id, path) &&
+      .tracer_network_is_same_or_descendant(id, path)
   }
+  endpoint_for <- function(reference) {
+    endpoint <- .tracer_network_endpoint_owner(network, reference)
+    if (is.null(endpoint)) return(NULL)
+    endpoint
+  }
+  project_endpoint <- function(reference) {
+    endpoint <- endpoint_for(reference)
+    if (is.null(endpoint)) {
+      stop("A graph edge has an unresolved or ambiguous endpoint.", call. = FALSE)
+    }
+    if (is_inside(endpoint$id)) {
+      .tracer_network_project_endpoint(endpoint$id, path)
+    } else {
+      endpoint$id
+    }
+  }
+
+  external_edge_rows <- integer()
+  external_issues <- character()
+  external_endpoint_rows <- integer()
+  if (isTRUE(show_external_connections) && !identical(path, .tracer_network_root)) {
+    validation_issue_rows <- c(validation$errors$row, validation$warnings$row)
+    issue_messages <- c(validation$errors$message, validation$warnings$message)
+    for (row in which(!is.na(data$Type) & data$Type == "edge")) {
+      if (row %in% local_edge_rows) next
+      references <- c(data$From[[row]], data$To[[row]])
+      endpoints <- lapply(references, endpoint_for)
+      inside <- vapply(seq_along(references), function(index) {
+        endpoint <- endpoints[[index]]
+        id <- if (is.null(endpoint)) references[[index]] else endpoint$id
+        is_inside(id)
+      }, logical(1))
+      has_boundary_endpoint <- sum(inside) == 1L
+      invalid_owned_internal_edge <- sum(inside) == 2L &&
+        !.tracer_id_equal(owners[[row]], path) &&
+        any(validation_issue_rows == row, na.rm = TRUE)
+      if (!has_boundary_endpoint && !invalid_owned_internal_edge) next
+
+      row_issues <- issue_messages[!is.na(validation_issue_rows) & validation_issue_rows == row]
+      if (length(row_issues) > 0L || any(vapply(endpoints, is.null, logical(1)))) {
+        if (length(row_issues) == 0L) {
+          row_issues <- paste0(
+            "Edge '", data$ID[[row]],
+            "' has an unresolved or ambiguous endpoint and was omitted from external connections."
+          )
+        } else {
+          row_issues <- paste0(
+            row_issues,
+            " (external graphical representation omitted)"
+          )
+        }
+        external_issues <- c(external_issues, row_issues)
+        next
+      }
+
+      external_edge_rows <- c(external_edge_rows, row)
+      for (index in seq_along(endpoints)) {
+        if (!inside[[index]]) {
+          external_endpoint_rows <- c(
+            external_endpoint_rows,
+            .tracer_network_find_id(network, endpoints[[index]]$id)
+          )
+        }
+      }
+    }
+  }
+
+  external_endpoint_rows <- unique(external_endpoint_rows[!is.na(external_endpoint_rows)])
+  edge_rows <- c(local_edge_rows, external_edge_rows)
   projected_from <- vapply(data$From[edge_rows], project_endpoint, character(1))
   projected_to <- vapply(data$To[edge_rows], project_endpoint, character(1))
+  edge_is_external <- edge_rows %in% external_edge_rows
   group_keys <- paste(projected_from, projected_to, sep = "\034")
   unique_keys <- unique(group_keys)
   group_index <- match(group_keys, unique_keys)
@@ -321,20 +426,39 @@ as.graph_tables.tracer_table <- function(
     seq_along(edge_rows),
     factor(group_index, levels = seq_along(unique_keys))
   )
-
   edge_representatives <- vapply(groups, function(group) edge_rows[group[[1L]]], integer(1))
-  projected_data <- data[c(visible_rows, edge_representatives), , drop = FALSE]
+  projected_rows <- c(visible_rows, external_endpoint_rows, edge_representatives)
+  projected_data <- data[projected_rows, , drop = FALSE]
+  external_nodes <- length(visible_rows) + seq_along(external_endpoint_rows)
+  external_edges <- length(visible_rows) + length(external_endpoint_rows) +
+    seq_along(groups)
+  if (length(external_endpoint_rows) > 0L) {
+    projected_data$From[external_nodes] <- ""
+    projected_data$To[external_nodes] <- ""
+  }
   if (length(groups) > 0L) {
-    projected_data$From[seq_along(groups) + length(visible_rows)] <- vapply(
-      groups, function(group) projected_from[group[[1L]]], character(1)
-    )
-    projected_data$To[seq_along(groups) + length(visible_rows)] <- vapply(
+    projected_data$To[external_edges] <- vapply(
       groups, function(group) projected_to[group[[1L]]], character(1)
+    )
+    projected_data$From[external_edges] <- vapply(
+      groups, function(group) projected_from[group[[1L]]], character(1)
     )
   }
   graph_tables <- as.graph_tables(
     new_tracer_table(projected_data),
     label_format = label_format
+  )
+  graph_tables$nodes$tracer_external <- rep(FALSE, nrow(graph_tables$nodes))
+  if (length(external_endpoint_rows) > 0L) {
+    external_keys <- .tracer_id_key(data$ID[external_endpoint_rows])
+    graph_tables$nodes$tracer_external[
+      .tracer_id_key(graph_tables$nodes$tracer_id) %in% external_keys
+    ] <- TRUE
+  }
+  graph_tables$edges$tracer_external <- vapply(
+    groups,
+    function(group) any(edge_is_external[group]),
+    logical(1)
   )
 
   counts <- lengths(groups)
@@ -352,5 +476,6 @@ as.graph_tables.tracer_table <- function(
   graph_tables$edges$tracer_edge_ids <- vapply(
     underlying_ids, paste, collapse = "\n", character(1)
   )
+  attr(graph_tables, "external_issues") <- unique(external_issues)
   graph_tables
 }

@@ -227,14 +227,35 @@ same colors. Dimensions are minimums: long labels or larger fonts can expand
 an element beyond its configured size. **Reset to defaults** in the panel only
 resets graph appearance; it does not reset network data or require Save.
 
+Enable **Show external connections** to add connections crossing the selected
+subnetwork boundary. The selected capsule row itself is not part of that
+subnetwork. External endpoints are shown as references to their actual
+canonical nodes or capsules; an internal endpoint nested below the selected
+level is still projected to its visible containing capsule. External references
+are not added to the network table, and their edges remain stored only once at
+their canonical lowest-common-ancestor owner. The root graph therefore does not
+gain extra references when this option is enabled.
+
+External nodes remain circles and external capsules remain rounded boxes, with
+neutral gray fills and dashed borders. Dashed directed edges identify external
+connections; solid edges are locally owned graph connections. Internal colors
+remain configurable, while the compact legend explains the difference. Parallel
+external connections are aggregated by their displayed endpoints, retain all
+canonical edge IDs, and keep opposite directions separate. External references
+can be clicked to see their canonical ID and external status, but capsules
+referenced from outside the selected subnetwork cannot be opened from the graph.
+Invalid relevant external edges are omitted with a warning; unrelated issues
+elsewhere in the network do not block the valid selected-level graph.
+
 Graph appearance settings are separate from the canonical network and apply
 across hierarchy levels. Navigating into or out of a capsule preserves them.
-Session downloads include these application inputs and restore them when
-available; older sessions without these inputs leave the current appearance
-settings unchanged. Network ZIP and table JSON exports contain network data,
-not graph appearance settings. Pan and zoom are available; changing appearance
-re-renders the graph and may reset the current zoom/pan position. Node-click
-feedback reports the original TraceR ID.
+This includes **Show external connections**. Session downloads include these
+application inputs and restore them when available; older sessions without
+this input leave the current value unchanged (FALSE by default). Network ZIP and
+table JSON exports contain network data, not graph appearance settings. Pan
+and zoom are available; changing appearance re-renders the graph and may reset
+the current zoom/pan position. Node-click feedback reports the original TraceR
+ID.
 
 ## Save, Reset, and unsaved changes
 
