@@ -80,11 +80,15 @@ initialize_edge_clicks <- function(outputId, inputId) {
   }
 
   function moved(event) {
-    return !down || Math.abs(event.clientX - down.x) > 4 || Math.abs(event.clientY - down.y) > 4;
+    return !down || down.dragged || Math.abs(event.clientX - down.x) > 4 || Math.abs(event.clientY - down.y) > 4;
   }
 
   document.addEventListener("mousedown", function(event) {
-    down = {x: event.clientX, y: event.clientY};
+    down = {x: event.clientX, y: event.clientY, dragged: false};
+  }, true);
+
+  document.addEventListener("mousemove", function(event) {
+    if (down && moved(event)) down.dragged = true;
   }, true);
 
   document.addEventListener("mouseover", function(event) {
