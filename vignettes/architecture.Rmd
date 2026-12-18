@@ -209,9 +209,23 @@ The Network module constructs a directed graph using dot and rankdir TB. It
 removes the widget for invalid network or visualization settings, reports
 issues, and renders again when the inputs are valid. Changing a setting
 re-renders the graph; the pan/zoom observer handles the newly inserted SVG, but
-the current viewport may reset. `renderFlowchart()`,
-`initialize_graph_zooming()`, and `displayNodeId()` remain active helpers;
-click feedback maps numeric graph IDs to TraceR IDs.
+the current viewport may reset. `renderFlowchart()` and
+`initialize_graph_zooming()` remain active helpers; `displayNodeId()` remains
+exported but the Network module no longer uses it.
+
+Graph clicks are bridged by `initialize_edge_clicks()` and an internal node
+event handler. Each `graph()` recomputation increments a render token stored on
+the canvas (`data-tracer-render`), and every event carries that token plus the
+SVG `<title>` (the numeric DiagrammeR ID). The server ignores events whose token
+is stale, then resolves the ID to `tracer_id`/`tracer_type` through the current
+graph's node table. Node listeners run in the capture phase so that panzoom does
+not turn a capsule double-click into a zoom, and pointer movements beyond a few
+pixels count as drags rather than clicks. Navigation requests are validated
+(the target must be a direct child capsule of the selected path) and passed to
+the optional `navigate_to` callback of `mod_network_server()`, which the app
+wires to the working-network `navigate_to()`. The graph never changes
+`selected_path` itself, so unsaved-change confirmation and sidebar/table sync
+stay in one place.
 
 ## Capsule operations and shared feedback
 
@@ -412,9 +426,9 @@ pkgdown::build_site()
 | `test-tracer-network-zip.R` | Whole-network ZIP round-trips, capsule import, malformed archives and configured limits. |
 | `test-graph-tables-tracer-table.R` | Identity mapping, default appearance, configurable graph styling, missing labels, strict conversion. |
 | `test-mod-table.R` | Shared edits, row operations, optional-column names. |
-| `test-mod-sidebar.R` | Controls, replacement/navigation confirmation, network ZIP workflows, collapse feedback and independent key loading. |
+| `test-mod-sidebar.R` | Controls, replacement/navigation confirmation, network ZIP workflows, collapse feedback, independent key loading and graph-to-tree navigation sync. |
 | `test-tracer-table-json.R` | JSON/null/order round-trips, RSA-SHA256 verification, tamper detection. |
-| `test-mod-network.R` | Canonical network graph derivation, visualization controls, rendering availability, and click feedback. |
+| `test-mod-network.R` | Canonical network graph derivation, visualization controls, rendering availability, click feedback, stale-event rejection and graph capsule navigation. |
 
 Use `shiny::testServer()` for reactive behavior and ephemeral RSA keys for
 cryptography. Browser
@@ -430,7 +444,7 @@ guides.
 ## APIs and future extensions
 
 The app uses `tracer_table` and `tracer_network` APIs and the shared sidebar.
-`mod_network_server()` requires `current_network`; graphs are derived from the
+`mod_network_server()` requires `current_network` and optionally accepts `navigate_to` for graph navigation; graphs are derived from the
 canonical network rather than supplied as mutable graph objects. Legacy graph
 JSON import/export APIs and graph-only module inputs have been removed.
 Use `createExampleTracerNetwork()` for the deterministic hierarchical example.

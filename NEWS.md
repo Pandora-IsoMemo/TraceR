@@ -1,5 +1,14 @@
 # TraceR (development version)
 
+# TraceR 26.12.4
+
+## Updates
+- Graph-based capsule navigation:
+  - Double-click a capsule in the **Network Graph** to open it, or single-click it and use the inline **Open <ID>** button.
+  - Navigation uses the same flow as the **Network Tree**, including the unsaved-changes dialog, and keeps the tree, table, graph, and capsule controls in sync.
+  - Events from outdated graph renders are ignored; dragging the graph does not trigger clicks.
+  - Graph click messages now report canonical TraceR IDs for nodes and capsules.
+
 # TraceR 26.12.3
 
 ## Updates

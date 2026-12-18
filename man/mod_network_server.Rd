@@ -4,7 +4,12 @@
 \alias{mod_network_server}
 \title{Network module server}
 \usage{
-mod_network_server(id, current_network, selected_path = NULL)
+mod_network_server(
+  id,
+  current_network,
+  selected_path = NULL,
+  navigate_to = NULL
+)
 }
 \arguments{
 \item{id}{Module ID}
@@ -12,11 +17,21 @@ mod_network_server(id, current_network, selected_path = NULL)
 \item{current_network}{Reactive value containing the canonical \code{tracer_network}}
 
 \item{selected_path}{Reactive absolute path for the selected hierarchy level}
+
+\item{navigate_to}{Optional function called with a capsule's absolute path
+to request navigation, normally the application-level navigation action
+(for example \code{mod_working_network_server()}'s \code{navigate_to()}). When
+\code{NULL}, graph-based capsule navigation is disabled.}
 }
 \value{
 Reactive DiagrammeR graph derived from the canonical network.
 Visualization controls affect only the derived graph, not network data.
 }
 \description{
-Network module server
+Single-clicking a graph element shows its canonical ID or IDs. When
+\code{navigate_to} is supplied, double-clicking a capsule, or using the
+\strong{Open} button shown after single-clicking it, requests navigation into
+that capsule. Requests are only made for capsules of the currently rendered
+graph that still exist directly below \code{selected_path}; stale or invalid
+interactions are ignored.
 }

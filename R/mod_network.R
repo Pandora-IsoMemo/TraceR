@@ -47,7 +47,7 @@ mod_network_ui <- function(id) {
           uiOutput(ns("graph_status")),
           uiOutput(ns("visualization_status")),
           uiOutput(ns("flowchart_container")),
-          textOutput(ns("clickMessage"))
+          uiOutput(ns("clickMessage"))
         ),
         tags$aside(
           id = settings_id,
@@ -142,6 +142,8 @@ mod_network_ui <- function(id) {
       .tracer-graph-settings .row { margin-left: -5px; margin-right: -5px; }
       .tracer-graph-settings .row > [class*='col-'] { padding-left: 5px; padding-right: 5px; }
       .tracer-color-input { padding: 2px 4px; height: 34px; cursor: pointer; }
+      .tracer-graph-capsule { cursor: pointer; }
+      .tracer-graph-click-message .btn { margin-left: 0.5em; }
     ")),
     tags$script(htmltools::HTML("
       function traceRToggleGraphSettings(button) {
@@ -177,16 +179,28 @@ mod_network_ui <- function(id) {
 
 #' Network module server
 #'
+#' Single-clicking a graph element shows its canonical ID or IDs. When
+#' `navigate_to` is supplied, double-clicking a capsule, or using the
+#' **Open** button shown after single-clicking it, requests navigation into
+#' that capsule. Requests are only made for capsules of the currently rendered
+#' graph that still exist directly below `selected_path`; stale or invalid
+#' interactions are ignored.
+#'
 #' @param id Module ID
 #' @param current_network Reactive value containing the canonical `tracer_network`
 #' @param selected_path Reactive absolute path for the selected hierarchy level
+#' @param navigate_to Optional function called with a capsule's absolute path
+#'   to request navigation, normally the application-level navigation action
+#'   (for example `mod_working_network_server()`'s `navigate_to()`). When
+#'   `NULL`, graph-based capsule navigation is disabled.
 #' @return Reactive DiagrammeR graph derived from the canonical network.
 #'   Visualization controls affect only the derived graph, not network data.
 #' @export
 mod_network_server <- function(
   id,
   current_network,
-  selected_path = NULL
+  selected_path = NULL,
+  navigate_to = NULL
 ) {
   moduleServer(id, function(input, output, session) {
     if (is.null(selected_path)) selected_path <- reactive(.tracer_network_root)
@@ -274,8 +288,28 @@ mod_network_server <- function(
       )
     })
 
+    # Each graph computation gets a new render token. Browser events carry the
+    # token of the graph they came from, so delayed events from an older render
+    # (other level, edited network, changed appearance) are ignored.
+    render_count <- 0L
+    rendered_graph <- reactive({
+      current <- graph()
+      if (is.null(current)) return(NULL)
+      render_count <<- render_count + 1L
+      list(graph = current, render = as.character(render_count))
+    })
+    current_render <- function(render) {
+      rendered <- rendered_graph()
+      if (is.null(rendered) || is.null(render) ||
+          !identical(as.character(render), rendered$render)) {
+        return(NULL)
+      }
+      rendered
+    }
+
     output$flowchart_container <- renderUI({
-      if (is.null(graph())) {
+      rendered <- rendered_graph()
+      if (is.null(rendered)) {
         message <- if (!is.null(visualization_error())) {
           "Graph unavailable until the visualization settings are valid."
         } else {
@@ -287,7 +321,18 @@ mod_network_server <- function(
         ))
       }
 
-      DiagrammeR::grVizOutput(session$ns("flowchart"), width = "800px", height = "800px")
+      nodes <- rendered$graph$nodes_df
+      capsules <- if (is.null(navigate_to)) {
+        character()
+      } else {
+        as.character(nodes$id[nodes$tracer_type == "capsule"])
+      }
+      tags$div(
+        class = "tracer-graph-canvas",
+        `data-tracer-render` = rendered$render,
+        `data-tracer-capsules` = as.character(jsonlite::toJSON(capsules)),
+        DiagrammeR::grVizOutput(session$ns("flowchart"), width = "800px", height = "800px")
+      )
     })
 
     output$flowchart <- DiagrammeR::renderGrViz({
@@ -315,8 +360,82 @@ mod_network_server <- function(
       updateNumericInput(session, "capsule_height", value = defaults$capsule_height)
     }, ignoreInit = TRUE)
 
-    displayNodeId(input, output, outputId = "clickMessage", graph = graph)
+    last_click <- reactiveVal(NULL)
+
+    # Validates a resolved capsule against the current network and level
+    # before passing it to the application-level navigation.
+    request_navigation <- function(element) {
+      if (is.null(navigate_to) || !identical(element$type, "capsule")) return(invisible(NULL))
+      target <- .tracer_graph_navigation_target(current_network(), selected_path(), element$id)
+      if (!is.null(target)) navigate_to(target)
+      invisible(NULL)
+    }
+
+    observeEvent(input$flowchart_node_event, {
+      event <- input$flowchart_node_event
+      rendered <- current_render(event$render)
+      if (is.null(rendered)) return()
+      element <- .tracer_graph_node_element(rendered$graph, event$title)
+      if (is.null(element)) return()
+      if (identical(event$action, "dblclick")) {
+        request_navigation(element)
+        return()
+      }
+      last_click(list(
+        message = paste0("You clicked the ", element$type, ", which has the ID ", element$id, "."),
+        element = element,
+        render = rendered$render
+      ))
+    })
+
+    observeEvent(input$flowchart_edge_click, {
+      event <- input$flowchart_edge_click
+      rendered <- current_render(event$render)
+      if (is.null(rendered)) return()
+      last_click(list(message = .tracer_edge_click_message(rendered$graph, event$title)))
+    })
+
+    open_target <- reactive({
+      click <- last_click()
+      element <- click$element
+      if (is.null(navigate_to) || is.null(element) || !identical(element$type, "capsule") ||
+          is.null(current_render(click$render))) {
+        return(NULL)
+      }
+      .tracer_graph_navigation_target(current_network(), selected_path(), element$id)
+    })
+
+    observeEvent(input$open_capsule, {
+      if (!is.null(open_target())) request_navigation(last_click()$element)
+    }, ignoreInit = TRUE)
+
+    output$clickMessage <- renderUI({
+      click <- last_click()
+      if (is.null(click)) {
+        rendered <- rendered_graph()
+        if (is.null(navigate_to) || is.null(rendered) ||
+            !any(rendered$graph$nodes_df$tracer_type == "capsule")) {
+          return(NULL)
+        }
+        return(tags$p(class = "help-block", "Double-click a capsule to open it."))
+      }
+      target <- open_target()
+      tags$p(
+        class = "tracer-graph-click-message",
+        click$message,
+        if (!is.null(target)) {
+          actionButton(
+            session$ns("open_capsule"),
+            paste("Open", target),
+            class = "btn-xs",
+            title = "Open this capsule (or double-click it in the graph)"
+          )
+        }
+      )
+    })
+
     initialize_edge_clicks(session$ns("flowchart_container"), session$ns("flowchart_edge_click"))
+    .tracer_initialize_node_events(session$ns("flowchart_container"), session$ns("flowchart_node_event"))
     initialize_graph_zooming(session$ns("flowchart_container"))
 
     graph

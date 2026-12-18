@@ -25,7 +25,8 @@ renderFlowchart <- function(graph) {
 #'
 #' DiagrammeR only reports node clicks, so edge clicks are forwarded from the
 #' rendered SVG as `inputId`, holding the Graphviz edge title (for example
-#' `1->2`).
+#' `1->2`). Inside the Network module, the payload also contains the `render`
+#' token of the graph that was clicked.
 #'
 #' @param outputId Graph container ID, including any Shiny module namespace
 #' @param inputId Namespaced Shiny input ID that receives the click
@@ -35,8 +36,74 @@ initialize_edge_clicks <- function(outputId, inputId) {
   input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
   shinyjs::runjs(paste0('
   $(document).off("click.tracerEdge", ', selector, ').on("click.tracerEdge", ', selector, ', function() {
-    Shiny.setInputValue(', input_id, ', {title: $(this).children("title").text()}, {priority: "event"});
+    Shiny.setInputValue(', input_id, ', {
+      title: $(this).children("title").text(),
+      render: $(this).closest("[data-tracer-render]").attr("data-tracer-render")
+    }, {priority: "event"});
   });'))
+}
+
+# Forwards node clicks and double-clicks inside `outputId` to `inputId` as
+# `{action, title, render}`. Listeners use the capture phase because panzoom
+# stops double-click propagation on the graph container. Pointer movements
+# beyond a small threshold (panning) are not reported. Capsule nodes listed in
+# the container's `data-tracer-capsules` get the `tracer-graph-capsule` class,
+# and double-clicks on them are not passed on to panzoom.
+.tracer_initialize_node_events <- function(outputId, inputId) {
+  container_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
+  input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
+  shinyjs::runjs(paste0('
+(function() {
+  var containerId = ', container_id, ';
+  var inputId = ', input_id, ';
+  window.traceRNodeEvents = window.traceRNodeEvents || {};
+  if (window.traceRNodeEvents[inputId]) return;
+  window.traceRNodeEvents[inputId] = true;
+  var down = null;
+
+  function nodeContext(target) {
+    var container = document.getElementById(containerId);
+    if (!container || !target || !target.closest) return null;
+    var node = target.closest(".node");
+    if (!node || !container.contains(node)) return null;
+    var canvas = node.closest("[data-tracer-render]");
+    var title = node.querySelector("title");
+    if (!canvas || !title) return null;
+    var capsules = [];
+    try { capsules = JSON.parse(canvas.getAttribute("data-tracer-capsules") || "[]"); } catch (e) {}
+    var id = title.textContent;
+    return {
+      node: node, title: id,
+      render: canvas.getAttribute("data-tracer-render"),
+      capsule: capsules.indexOf(id) !== -1
+    };
+  }
+
+  function moved(event) {
+    return !down || Math.abs(event.clientX - down.x) > 4 || Math.abs(event.clientY - down.y) > 4;
+  }
+
+  document.addEventListener("mousedown", function(event) {
+    down = {x: event.clientX, y: event.clientY};
+  }, true);
+
+  document.addEventListener("mouseover", function(event) {
+    var context = nodeContext(event.target);
+    if (context && context.capsule) context.node.classList.add("tracer-graph-capsule");
+  }, true);
+
+  ["click", "dblclick"].forEach(function(action) {
+    document.addEventListener(action, function(event) {
+      var context = nodeContext(event.target);
+      if (!context) return;
+      if (action === "dblclick" && context.capsule) event.stopPropagation();
+      if (moved(event)) return;
+      Shiny.setInputValue(inputId, {
+        action: action, title: context.title, render: context.render
+      }, {priority: "event"});
+    }, true);
+  });
+})();'))
 }
 
 #' Initialize panzoom
