@@ -21,6 +21,25 @@ renderFlowchart <- function(graph) {
   )
 }
 
+# Calls a function of the `tracer-network` JavaScript dependency. The
+# dependency is added to the page here as well, so the helpers also work in
+# apps that do not use `mod_network_ui()`; the call waits until the script is
+# available. Arguments must already be JSON-encoded.
+.tracer_run_network_js <- function(fn, ...) {
+  session <- shiny::getDefaultReactiveDomain()
+  if (!is.null(session)) {
+    shiny::insertUI("head", "beforeEnd", .tracer_network_dependency(),
+      immediate = TRUE, session = session
+    )
+  }
+  call <- paste0(fn, "(", paste(c(...), collapse = ", "), ");")
+  shinyjs::runjs(paste0(
+    "(function run() {",
+    " if (typeof ", fn, " === 'function') { ", call, " } else { setTimeout(run, 50); }",
+    " })();"
+  ))
+}
+
 #' Report edge clicks to Shiny
 #'
 #' DiagrammeR only reports node clicks, so edge clicks are forwarded from the
@@ -34,9 +53,7 @@ renderFlowchart <- function(graph) {
 initialize_edge_clicks <- function(outputId, inputId) {
   output_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
   input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
-  shinyjs::runjs(paste0(
-    "traceRInitializeEdgeClicks(", output_id, ", ", input_id, ");"
-  ))
+  .tracer_run_network_js("traceRInitializeEdgeClicks", output_id, input_id)
 }
 
 # Forwards node clicks and double-clicks inside `outputId` to `inputId` as
@@ -49,17 +66,13 @@ initialize_edge_clicks <- function(outputId, inputId) {
 .tracer_initialize_node_events <- function(outputId, inputId) {
   container_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
   input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
-  shinyjs::runjs(paste0(
-    "traceRInitializeNodeEvents(", container_id, ", ", input_id, ");"
-  ))
+  .tracer_run_network_js("traceRInitializeNodeEvents", container_id, input_id)
 }
 
 .tracer_initialize_open_capsule_events <- function(outputId, inputId) {
   output_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
   input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
-  shinyjs::runjs(paste0(
-    "traceRInitializeOpenCapsuleEvents(", output_id, ", ", input_id, ");"
-  ))
+  .tracer_run_network_js("traceRInitializeOpenCapsuleEvents", output_id, input_id)
 }
 
 #' Initialize panzoom
@@ -68,5 +81,5 @@ initialize_edge_clicks <- function(outputId, inputId) {
 #' @export
 initialize_graph_zooming <- function(outputId = "flowchart") {
   output_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
-  shinyjs::runjs(paste0("traceRInitializeGraphZooming(", output_id, ");"))
+  .tracer_run_network_js("traceRInitializeGraphZooming", output_id)
 }
