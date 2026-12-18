@@ -3,7 +3,7 @@
 # TraceR 26.12.5
 
 # Updates
-- Network graph external connections:
+- Network graph external connections (#43):
   - **Show external connections** optionally displays relevant boundary edges and references to their canonical external nodes or capsules.
   - External references retain node/capsule shapes, use neutral gray fills and dashed borders, and external directed edges are dashed.
   - Locally owned edges stay black whether external connections are shown or hidden.
