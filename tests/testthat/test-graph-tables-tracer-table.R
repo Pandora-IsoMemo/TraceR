@@ -348,11 +348,13 @@ test_that("external graph projection adds only relevant canonical references", {
 
 test_that("external graph projection resolves IDs case-insensitively and reports invalid relevant edges", {
   network <- external_connections_network()
-  network$data$From[network$data$ID == "Root.E1"] <- "root.n0"
+  network$data$From[network$data$ID == "Root.E1"] <- "Root.n0"
   graph <- .tracer_graph_tables_for_network(
     network, "Root.C1", show_external_connections = TRUE
   )
   expect_true("Root.N0" %in% graph$nodes$tracer_id[graph$nodes$tracer_external])
+  expect_true("Root.E1" %in% unlist(strsplit(graph$edges$tracer_edge_ids, "\n", fixed = TRUE)))
+  expect_length(attr(graph, "external_issues"), 0L)
 
   network$data$From[network$data$ID == "Root.E1"] <- "Root.Missing"
   graph <- .tracer_graph_tables_for_network(
