@@ -29,6 +29,11 @@ mod_network_ui <- function(id) {
             selected = .tracer_graph_default_label_format
           )
         ),
+        checkboxInput(
+          ns("show_external_connections"),
+          "Show external connections",
+          value = defaults$show_external_connections
+        ),
         tags$button(
           id = ns("toggle_visualization_settings"),
           type = "button",
@@ -45,6 +50,36 @@ mod_network_ui <- function(id) {
           class = "tracer-graph-main",
           uiOutput(ns("graph_status")),
           uiOutput(ns("visualization_status")),
+          uiOutput(ns("external_status")),
+          tags$div(
+            class = "tracer-graph-legend",
+            role = "note",
+            `aria-label` = "Network graph legend",
+            tags$span(class = "tracer-legend-item",
+              tags$span(class = "tracer-legend-node"),
+              "Internal node"
+            ),
+            tags$span(class = "tracer-legend-item",
+              tags$span(class = "tracer-legend-capsule"),
+              "Internal capsule"
+            ),
+            tags$span(class = "tracer-legend-item",
+              tags$span(class = "tracer-legend-node tracer-legend-external"),
+              "External node"
+            ),
+            tags$span(class = "tracer-legend-item",
+              tags$span(class = "tracer-legend-capsule tracer-legend-external"),
+              "External capsule"
+            ),
+            tags$span(class = "tracer-legend-item",
+              tags$span(class = "tracer-legend-edge"),
+              "Locally owned edge"
+            ),
+            tags$span(class = "tracer-legend-item",
+              tags$span(class = "tracer-legend-edge tracer-legend-external"),
+              "External connection"
+            )
+          ),
           tags$div(
             class = "tracer-graph-selection-bar",
             role = "status",
@@ -140,7 +175,9 @@ mod_network_ui <- function(id) {
 #' **Open** button shown after single-clicking it, requests navigation into
 #' that capsule. Requests are only made for capsules of the currently rendered
 #' graph that still exist directly below `selected_path`; stale or invalid
-#' interactions are ignored.
+#' interactions are ignored. The **Show external connections** visualization
+#' setting adds graph-only references across the selected subnetwork boundary;
+#' it does not change canonical network data or edge ownership.
 #'
 #' @param id Module ID
 #' @param current_network Reactive value containing the canonical `tracer_network`
@@ -167,6 +204,7 @@ mod_network_server <- function(
         show_capsule_labels = input$show_capsule_labels,
         show_edge_labels = input$show_edge_labels,
         show_edge_counts = input$show_edge_counts,
+        show_external_connections = input$show_external_connections,
         node_fontsize = input$node_fontsize,
         capsule_fontsize = input$capsule_fontsize,
         edge_fontsize = input$edge_fontsize,
@@ -198,23 +236,30 @@ mod_network_server <- function(
       list(errors = filter_level(validation$errors), warnings = filter_level(validation$warnings))
     })
 
-    graph <- reactive({
+    graph_tables <- reactive({
       validation <- level_validation()
       if (nrow(validation$errors) > 0L || nrow(validation$warnings) > 0L) {
         return(NULL)
       }
       if (!is.null(visualization_error())) return(NULL)
-
       label_format <- input$label_format
       if (is.null(label_format)) label_format <- .tracer_graph_default_label_format
-      graph_tables <- .tracer_graph_tables_for_network(current_network(), selected_path(), label_format)
-      graph_tables <- .tracer_apply_graph_visualization(graph_tables, visualization_settings())
+      tables <- .tracer_graph_tables_for_network(
+        current_network(), selected_path(), label_format,
+        show_external_connections = visualization_settings()$show_external_connections
+      )
+      .tracer_apply_graph_visualization(tables, visualization_settings())
+    })
+
+    graph <- reactive({
+      tables <- graph_tables()
+      if (is.null(tables)) return(NULL)
       result <- DiagrammeR::create_graph(directed = TRUE) |>
         DiagrammeR::add_global_graph_attrs(attr = "layout", value = "dot", attr_type = "graph") |>
         DiagrammeR::add_global_graph_attrs(attr = "rankdir", value = "TB", attr_type = "graph") |>
-        DiagrammeR::add_node_df(graph_tables$nodes)
-      if (nrow(graph_tables$edges) > 0L) {
-        result <- DiagrammeR::add_edge_df(result, graph_tables$edges)
+        DiagrammeR::add_node_df(tables$nodes)
+      if (nrow(tables$edges) > 0L) {
+        result <- DiagrammeR::add_edge_df(result, tables$edges)
       }
       result
     })
@@ -241,6 +286,19 @@ mod_network_server <- function(
         role = "alert",
         tags$strong("Graph not rendered because visualization settings are invalid"),
         tags$p(error)
+      )
+    })
+
+    output$external_status <- renderUI({
+      tables <- graph_tables()
+      if (is.null(tables)) return(NULL)
+      issues <- attr(tables, "external_issues")
+      if (length(issues) == 0L) return(NULL)
+      tags$div(
+        class = "alert alert-warning",
+        role = "alert",
+        tags$strong("Some relevant connections were omitted:"),
+        tags$ul(lapply(unique(issues), tags$li))
       )
     })
 
@@ -281,7 +339,9 @@ mod_network_server <- function(
       capsules <- if (is.null(navigate_to)) {
         character()
       } else {
-        as.character(nodes$id[nodes$tracer_type == "capsule"])
+        internal_capsule <- nodes$tracer_type == "capsule" &
+          ("tracer_external" %in% names(nodes) & !nodes$tracer_external)
+        as.character(nodes$id[internal_capsule])
       }
       tags$div(
         class = "tracer-graph-canvas",
@@ -304,6 +364,10 @@ mod_network_server <- function(
       updateCheckboxInput(session, "show_capsule_labels", value = defaults$show_capsule_labels)
       updateCheckboxInput(session, "show_edge_labels", value = defaults$show_edge_labels)
       updateCheckboxInput(session, "show_edge_counts", value = defaults$show_edge_counts)
+      updateCheckboxInput(
+        session, "show_external_connections",
+        value = defaults$show_external_connections
+      )
       updateNumericInput(session, "node_fontsize", value = defaults$node_fontsize)
       updateNumericInput(session, "capsule_fontsize", value = defaults$capsule_fontsize)
       updateNumericInput(session, "edge_fontsize", value = defaults$edge_fontsize)
@@ -321,8 +385,12 @@ mod_network_server <- function(
     # Validates a resolved capsule against the current network and level
     # before passing it to the application-level navigation.
     request_navigation <- function(element) {
-      if (is.null(navigate_to) || !identical(element$type, "capsule")) return(invisible(NULL))
-      target <- .tracer_graph_navigation_target(current_network(), selected_path(), element$id)
+      if (is.null(navigate_to) || !identical(element$type, "capsule") ||
+          isTRUE(element$external)) return(invisible(NULL))
+      target <- .tracer_graph_navigation_target(
+        current_network(), selected_path(), element$id,
+        external = element$external
+      )
       if (!is.null(target)) navigate_to(target)
       invisible(NULL)
     }
@@ -338,7 +406,11 @@ mod_network_server <- function(
         return()
       }
       last_click(list(
-        message = paste0("You clicked the ", element$type, ", which has the ID ", element$id, "."),
+        message = paste0(
+          "You clicked the ", element$type,
+          if (isTRUE(element$external)) " (external reference)" else "",
+          ", which has the ID ", element$id, "."
+        ),
         element = element,
         render = rendered$render
       ))
@@ -355,10 +427,13 @@ mod_network_server <- function(
       click <- last_click()
       element <- click$element
       if (is.null(navigate_to) || is.null(element) || !identical(element$type, "capsule") ||
-          is.null(current_render(click$render))) {
+          isTRUE(element$external) || is.null(current_render(click$render))) {
         return(NULL)
       }
-      .tracer_graph_navigation_target(current_network(), selected_path(), element$id)
+      .tracer_graph_navigation_target(
+        current_network(), selected_path(), element$id,
+        external = element$external
+      )
     })
 
     # Open events carry the capsule ID and render token shown on the button, so
@@ -368,8 +443,11 @@ mod_network_server <- function(
       rendered <- current_render(event$render)
       if (is.null(rendered) || !is.character(event$id) || length(event$id) != 1L) return()
       nodes <- rendered$graph$nodes_df
-      if (!any(nodes$tracer_id == event$id & nodes$tracer_type == "capsule")) return()
-      request_navigation(list(id = event$id, type = "capsule"))
+      index <- which(nodes$tracer_id == event$id & nodes$tracer_type == "capsule")
+      if (length(index) != 1L ||
+          ("tracer_external" %in% names(nodes) &&
+            isTRUE(nodes$tracer_external[[index]]))) return()
+      request_navigation(list(id = event$id, type = "capsule", external = FALSE))
     })
 
     output$clickMessage <- renderUI({

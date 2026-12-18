@@ -283,10 +283,203 @@ test_that("network graph projection aggregates directed edges without changing a
   expect_true("Root.C1.E4" %in% network$data$ID)
 })
 
+test_that("external graph projection adds only relevant canonical references", {
+  network <- external_connections_network()
+  expect_equal(nrow(validate_tracer_network(network)$errors), 0L)
+
+  local <- .tracer_graph_tables_for_network(network, "Root.C1")
+  extended <- .tracer_graph_tables_for_network(
+    network, "Root.C1", show_external_connections = TRUE
+  )
+  nodes <- extended$nodes
+  edges <- extended$edges
+
+  expect_false("Root.C1" %in% nodes$tracer_id)
+  expect_true("Root.C1.N1" %in% nodes$tracer_id)
+  expect_true("Root.C1.C2" %in% nodes$tracer_id)
+  expect_false("Root.C1.C2.N1" %in% nodes$tracer_id)
+  expect_false("Root.C4.N1" %in% nodes$tracer_id)
+  expect_false("Root.C3.N1" %in% nodes$tracer_id)
+  expect_true(all(c("Root.N0", "Root.C2.N1", "Root.C2", "Root.C3", "Root.C10.N1") %in%
+    nodes$tracer_id[nodes$tracer_external]))
+  expect_equal(sum(nodes$tracer_external), 5L)
+
+  aggregated <- which(edges$tracer_edge_ids == "Root.E4\nRoot.E5")
+  expect_length(aggregated, 1L)
+  expect_identical(edges$tracer_count[[aggregated]], 2L)
+  expect_identical(edges$tracer_external[[aggregated]], TRUE)
+  expect_identical(edges$from[[aggregated]], nodes$id[nodes$tracer_id == "Root.N0"])
+  expect_identical(edges$to[[aggregated]], nodes$id[nodes$tracer_id == "Root.C1.C2"])
+
+  expect_true(all(c("Root.E1", "Root.E2", "Root.E3", "Root.E6", "Root.E8", "Root.E10") %in%
+    unlist(strsplit(edges$tracer_edge_ids, "\n", fixed = TRUE))))
+  expect_true("Root.C1.E7" %in% unlist(strsplit(edges$tracer_edge_ids, "\n", fixed = TRUE)))
+  expect_false("Root.E9" %in% unlist(strsplit(edges$tracer_edge_ids, "\n", fixed = TRUE)))
+  represented_ids <- unlist(strsplit(edges$tracer_edge_ids, "\n", fixed = TRUE))
+  expect_false(anyDuplicated(represented_ids) > 0L)
+  forward <- which(edges$tracer_edge_ids == "Root.E4\nRoot.E5")
+  reverse <- which(edges$tracer_edge_ids == "Root.E8")
+  expect_identical(edges$from[[forward]], edges$to[[reverse]])
+  expect_identical(edges$to[[forward]], edges$from[[reverse]])
+  expect_equal(sum(edges$tracer_count), 9L)
+  expect_equal(nrow(edges), 8L)
+  expect_equal(sum(edges$tracer_external), 7L)
+  expect_setequal(local$edges$tracer_edge_ids, "Root.C1.E7")
+
+  nested <- .tracer_graph_tables_for_network(
+    network, "Root.C1.C2", show_external_connections = TRUE
+  )
+  expect_true(all(c("Root.C1.C2.N1", "Root.C1.C2.N2", "Root.N0", "Root.C1.N1") %in%
+    nested$nodes$tracer_id))
+  expect_false("Root.C1.C2" %in% nested$nodes$tracer_id)
+  expect_true(all(nested$nodes$tracer_external[
+    match(c("Root.N0", "Root.C1.N1"), nested$nodes$tracer_id)
+  ]))
+
+  root_local <- .tracer_graph_tables_for_network(network, "Root")
+  root_extended <- .tracer_graph_tables_for_network(
+    network, "Root", show_external_connections = TRUE
+  )
+  expect_identical(root_extended$nodes$tracer_id, root_local$nodes$tracer_id)
+  expect_identical(root_extended$edges$tracer_edge_ids, root_local$edges$tracer_edge_ids)
+  expect_false(any(root_extended$nodes$tracer_external))
+  expect_false(any(root_extended$edges$tracer_external))
+})
+
+test_that("external graph projection resolves IDs case-insensitively and reports invalid relevant edges", {
+  network <- external_connections_network()
+  network$data$From[network$data$ID == "Root.E1"] <- "Root.n0"
+  graph <- .tracer_graph_tables_for_network(
+    network, "Root.C1", show_external_connections = TRUE
+  )
+  expect_true("Root.N0" %in% graph$nodes$tracer_id[graph$nodes$tracer_external])
+  expect_true("Root.E1" %in% unlist(strsplit(graph$edges$tracer_edge_ids, "\n", fixed = TRUE)))
+  expect_length(attr(graph, "external_issues"), 0L)
+
+  network$data$From[network$data$ID == "Root.E1"] <- "Root.Missing"
+  graph <- .tracer_graph_tables_for_network(
+    network, "Root.C1", show_external_connections = TRUE
+  )
+  represented_ids <- unlist(strsplit(graph$edges$tracer_edge_ids, "\n", fixed = TRUE))
+  expect_false("Root.E1" %in% represented_ids)
+  expect_true(any(grepl("Root.E1", attr(graph, "external_issues"), fixed = TRUE)))
+  expect_true("Root.C1.N1" %in% graph$nodes$tracer_id)
+
+  network$data$From[network$data$ID == "Root.E1"] <- "Root.N0"
+  network$data$To[network$data$ID == "Root.E9"] <- "Root.Missing"
+  graph <- .tracer_graph_tables_for_network(
+    network, "Root.C1", show_external_connections = TRUE
+  )
+  expect_false(any(grepl("Root.E9", attr(graph, "external_issues"), fixed = TRUE)))
+  expect_true("Root.C1.N1" %in% graph$nodes$tracer_id)
+
+  ambiguous_network <- external_connections_network()
+  ambiguous_data <- rbind(
+    ambiguous_network$data,
+    ambiguous_network$data[
+      ambiguous_network$data$ID == "Root.C10.N1", , drop = FALSE
+    ]
+  )
+  graph <- .tracer_graph_tables_for_network(
+    new_tracer_network(ambiguous_data), "Root.C1",
+    show_external_connections = TRUE
+  )
+  expect_false("Root.C10.N1" %in% graph$nodes$tracer_id)
+  expect_true(any(grepl("Root.E10", attr(graph, "external_issues"), fixed = TRUE)))
+
+  wrong_owner <- external_connections_network()
+  wrong_owner$data$ID[wrong_owner$data$ID == "Root.E1"] <- "Root.C2.E1"
+  graph <- .tracer_graph_tables_for_network(
+    wrong_owner, "Root.C1", show_external_connections = TRUE
+  )
+  expect_false("Root.C2.E1" %in% graph$edges$tracer_id)
+  expect_true(any(grepl("Root.C2.E1", attr(graph, "external_issues"), fixed = TRUE)))
+})
+
+test_that("external graph styling preserves shapes and internal settings", {
+  tables <- .tracer_graph_tables_for_network(
+    external_connections_network(), "Root.C1",
+    show_external_connections = TRUE
+  )
+  settings <- .tracer_graph_visualization_defaults()
+  settings$node_fillcolor <- "#112233"
+  settings$node_bordercolor <- "#445566"
+  settings$capsule_fillcolor <- "#778899"
+  settings$capsule_bordercolor <- "#AABBCC"
+  settings$show_node_labels <- FALSE
+  settings$show_capsule_labels <- FALSE
+  settings$show_edge_labels <- FALSE
+  settings$show_edge_counts <- FALSE
+  settings$node_fontsize <- 18
+  settings$capsule_fontsize <- 12
+  settings$edge_fontsize <- 10
+  settings$node_size <- 1.2
+  settings$capsule_width <- 2
+  settings$capsule_height <- 1
+  styled <- .tracer_apply_graph_visualization(tables, settings)
+
+  external_nodes <- styled$nodes$tracer_external
+  expect_identical(styled$nodes$shape[external_nodes], c("circle", "circle", "box", "box", "circle"))
+  expect_true(all(styled$nodes$fillcolor[external_nodes] == "#F2F2F2"))
+  expect_true(all(styled$nodes$color[external_nodes] == "#777777"))
+  expect_true(all(grepl("dashed", styled$nodes$style[external_nodes], fixed = TRUE)))
+  expect_true(all(styled$nodes$label[external_nodes] == " "))
+  expect_equal(
+    styled$nodes$fontsize[external_nodes],
+    ifelse(styled$nodes$tracer_type[external_nodes] == "capsule", 12, 18)
+  )
+  expect_equal(
+    styled$nodes$width[external_nodes],
+    ifelse(styled$nodes$tracer_type[external_nodes] == "capsule", 2, 1.2)
+  )
+  expect_true(all(styled$edges$label == " "))
+  expect_true(all(is.na(styled$edges$headlabel)))
+  expect_equal(styled$edges$fontsize, rep(10, nrow(styled$edges)))
+  internal_nodes <- !external_nodes
+  expect_true(all(styled$nodes$fillcolor[internal_nodes & styled$nodes$tracer_type == "node"] == "#112233"))
+  expect_true(all(styled$nodes$fillcolor[internal_nodes & styled$nodes$tracer_type == "capsule"] == "#778899"))
+
+  external_edges <- styled$edges$tracer_external
+  expect_true(all(styled$edges$style[external_edges] == "dashed"))
+  expect_true(all(styled$edges$color[external_edges] == "#777777"))
+  expect_true(all(styled$edges$style[!external_edges] == "solid"))
+  expect_identical(styled$edges$tracer_edge_ids, tables$edges$tracer_edge_ids)
+  svg <- DiagrammeRsvg::export_svg(
+    DiagrammeR::render_graph(make_diagrammer_graph(styled), as_svg = TRUE)
+  )
+  expect_match(svg, "stroke-dasharray", fixed = TRUE)
+  expect_false("style" %in% names(.tracer_apply_graph_visualization(
+    .tracer_graph_tables_for_network(createExampleTracerNetwork(), "Root"),
+    .tracer_graph_visualization_defaults()
+  )$edges))
+})
+
+test_that("local edges stay black regardless of external connection visibility", {
+  network <- external_connections_network()
+  settings <- .tracer_graph_visualization_defaults()
+  for (path in c("Root", "Root.C1")) {
+    for (show_external in c(FALSE, TRUE, FALSE)) {
+      settings$show_external_connections <- show_external
+      tables <- .tracer_graph_tables_for_network(
+        network, path, show_external_connections = show_external
+      )
+      styled <- .tracer_apply_graph_visualization(tables, settings)
+      local_edges <- styled$edges[!styled$edges$tracer_external, , drop = FALSE]
+      expect_gt(nrow(local_edges), 0L)
+      expect_identical(local_edges$color, rep("black", nrow(local_edges)))
+    }
+  }
+})
+
 test_that("visualization styling changes appearance but preserves graph metadata", {
   tables <- .tracer_graph_tables_for_network(createExampleTracerNetwork(), "Root")
   original <- tables
   defaults <- .tracer_graph_visualization_defaults()
+  expect_false(defaults$show_external_connections)
+  expect_false(.tracer_graph_visualization_settings(list(node_size = 1))$show_external_connections)
+  invalid_external <- defaults
+  invalid_external$show_external_connections <- "yes"
+  expect_match(.tracer_graph_visualization_error(invalid_external), "show_external_connections")
   styled <- .tracer_apply_graph_visualization(tables, defaults)
 
   expect_identical(styled$nodes$shape, tables$nodes$shape)

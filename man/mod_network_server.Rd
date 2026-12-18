@@ -33,5 +33,7 @@ Single-clicking a graph element shows its canonical ID or IDs. When
 \strong{Open} button shown after single-clicking it, requests navigation into
 that capsule. Requests are only made for capsules of the currently rendered
 graph that still exist directly below \code{selected_path}; stale or invalid
-interactions are ignored.
+interactions are ignored. The \strong{Show external connections} visualization
+setting adds graph-only references across the selected subnetwork boundary;
+it does not change canonical network data or edge ownership.
 }

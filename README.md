@@ -37,8 +37,10 @@ From a development checkout, use `devtools::load_all()` followed by
    The sidebar also lets you add, rename, delete, or collapse the selected
    capsule.
 4. Open **Network Graph** to inspect the graph derived from the selected table.
-   Use **Graph settings** above the graph to open a side panel for labels,
-   font sizes, node and capsule colors, and sizes without changing network data.
+   Enable **Show external connections** to show relevant links across the
+   selected subnetwork boundary. Use **Graph settings** above the graph to open
+   a side panel for labels, font sizes, node and capsule colors, and sizes
+   without changing network data.
 5. Use **Download Network** to retain the complete hierarchy as a ZIP archive.
 
 Validation feedback preserves incomplete edits. IDs must be unique across the
@@ -52,6 +54,13 @@ checks and reports blocking issues without partially changing the network.
 Graph appearance settings are session inputs, separate from the canonical
 network. They apply across hierarchy levels and do not affect Save/Reset,
 network ZIP, or table JSON data. Session downloads include matching app inputs.
+External references retain their canonical node or capsule shapes, use neutral
+gray fills and dashed borders, and connect through dashed directed edges.
+Internal endpoints below the selected level are projected to their visible
+capsules. These are graph-only references: they do not add canonical elements
+or edges, and each edge remains stored once at its LCA owner. The graph legend
+explains external references and connections; clicking a reference still
+reports its canonical ID, but external capsules cannot be opened from the graph.
 
 ## Save and Exchange Data
 
