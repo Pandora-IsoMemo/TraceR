@@ -228,6 +228,10 @@ wires to the working-network `navigate_to()`. The graph never changes
 stay in one place. Click feedback is rendered in a sticky status strip above
 the canvas with a polite live-region announcement; the clicked SVG node or edge
 is highlighted until another element is clicked or the graph is redrawn.
+The module's styles and browser-side helpers are packaged as the
+`tracer-network` HTML dependency in `inst/network/network.css` and
+`inst/network/network.js`; the R wrappers pass namespaced IDs while navigation
+validation and state changes remain in the server.
 
 ## Capsule operations and shared feedback
 

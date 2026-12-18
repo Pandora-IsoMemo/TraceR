@@ -47,7 +47,16 @@ test_that("Network UI uses its module namespace", {
     mod_network_ui("network")
   )
   html <- htmltools::renderTags(ui)$html
+  dependencies <- htmltools::findDependencies(ui)
+  network_dependency <- Filter(
+    function(dependency) identical(dependency$name, "tracer-network"),
+    dependencies
+  )
 
+  expect_length(network_dependency, 1L)
+  resolved_dependency <- htmltools::resolveDependencies(network_dependency)[[1]]
+  expect_true(file.exists(file.path(resolved_dependency$src$file, "network.js")))
+  expect_true(file.exists(file.path(resolved_dependency$src$file, "network.css")))
   expect_match(html, 'id="sidebar-generate_example"', fixed = TRUE)
   expect_false(grepl("sidebar-download_inputs", html, fixed = TRUE))
   expect_false(grepl("Download JSON", html, fixed = TRUE))
@@ -195,7 +204,7 @@ test_that("graph interactions request navigation only into current child capsule
       # Delayed events and stale Open requests from the root graph are ignored,
       # even though graph ID 4 exists again at the new level.
       session$setInputs(flowchart_node_event = node_event("dblclick", capsule, root_render))
-      session$setInputs(open_capsule = list(id = "Root.C1", render = root_render))
+      session$setInputs(open_capsule_event = list(id = "Root.C1", render = root_render))
       session$setInputs(flowchart_edge_click = list(title = "1->2", render = root_render))
       expect_identical(requests, "Root.C1")
       expect_match(output$clickMessage$html, "Root.C1", fixed = TRUE)
@@ -204,15 +213,16 @@ test_that("graph interactions request navigation only into current child capsule
       nested <- graph_node_id(graph(), "Root.C1.C2")
       session$setInputs(flowchart_node_event = node_event("click", nested, child_render))
       expect_match(output$clickMessage$html, "Open Root.C1.C2", fixed = TRUE)
+      expect_match(output$clickMessage$html, "action-button", fixed = TRUE)
       expect_match(output$clickMessage$html, sprintf('data-tracer-open-render="%s"', child_render), fixed = TRUE)
 
       # Open is bound to the capsule and render on the button, not to the
       # latest selection: selecting another element first does not change it.
       session$setInputs(flowchart_node_event = node_event("click", graph_node_id(graph(), "Root.C1.N1"), child_render))
-      session$setInputs(open_capsule = list(id = "Root.C1.N1", render = child_render))
-      session$setInputs(open_capsule = list(id = "Root.C1.C2", render = "stale"))
+      session$setInputs(open_capsule_event = list(id = "Root.C1.N1", render = child_render))
+      session$setInputs(open_capsule_event = list(id = "Root.C1.C2", render = "stale"))
       expect_identical(requests, "Root.C1")
-      session$setInputs(open_capsule = list(id = "Root.C1.C2", render = child_render))
+      session$setInputs(open_capsule_event = list(id = "Root.C1.C2", render = child_render))
       expect_identical(requests, c("Root.C1", "Root.C1.C2"))
       expect_identical(selected_path(), "Root.C1.C2")
 

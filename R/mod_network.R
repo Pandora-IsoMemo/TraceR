@@ -14,7 +14,7 @@ mod_network_ui <- function(id) {
   half <- function(...) column(6, ...)
 
   tagList(
-    .tracer_graph_settings_dependencies(),
+    .tracer_network_dependency(),
     tags$div(
       id = ns("graph_layout"),
       class = "tracer-graph-layout",
@@ -35,7 +35,6 @@ mod_network_ui <- function(id) {
           class = "btn btn-default tracer-graph-settings-toggle",
           `aria-controls` = settings_id,
           `aria-expanded` = "false",
-          onclick = "traceRToggleGraphSettings(this);",
           icon("gear"),
           " Graph settings"
         )
@@ -123,78 +122,15 @@ mod_network_ui <- function(id) {
   session$sendInputMessage(inputId, list(value = tolower(value)))
 }
 
-.tracer_graph_settings_dependencies <- function() {
-  singleton(tags$head(
-    tags$style(htmltools::HTML("
-      .tracer-graph-toolbar {
-        display: flex; align-items: flex-end; justify-content: space-between;
-        gap: 1em; margin: 1em 0 0.5em;
-      }
-      .tracer-graph-toolbar .form-group { margin-bottom: 0; }
-      .tracer-graph-toolbar-left { flex: 0 1 320px; min-width: 200px; }
-      .tracer-graph-toolbar-left .shiny-input-container { width: 100%; }
-      .tracer-graph-body { display: flex; align-items: flex-start; gap: 1em; }
-      .tracer-graph-main { flex: 1 1 auto; min-width: 0; }
-      .tracer-graph-canvas { overflow-x: auto; }
-      .tracer-graph-selection-bar {
-        position: sticky; top: 80px; z-index: 5; min-height: 3.25em;
-        display: flex; align-items: center; padding: 0.5em 0.75em;
-        margin-bottom: 0.5em; border-bottom: 1px solid #ddd;
-        background: #fff;
-      }
-      .tracer-graph-selection-bar p { margin: 0; }
-      .tracer-graph-settings {
-        display: none; flex: 0 0 300px; padding: 0.75em 1em;
-        border: 1px solid #ddd; border-radius: 4px; background: #f8f9fa;
-        position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow-y: auto;
-      }
-      .tracer-graph-layout.settings-open .tracer-graph-settings { display: block; }
-      .tracer-graph-settings h4 { margin-top: 0.5em; }
-      .tracer-graph-settings h5 { margin: 0.25em 0; font-weight: bold; }
-      .tracer-graph-settings .shiny-input-container { width: 100%; }
-      .tracer-graph-settings .checkbox { margin-top: 0; }
-      .tracer-graph-settings .row { margin-left: -5px; margin-right: -5px; }
-      .tracer-graph-settings .row > [class*='col-'] { padding-left: 5px; padding-right: 5px; }
-      .tracer-color-input { padding: 2px 4px; height: 34px; cursor: pointer; }
-      .tracer-graph-capsule { cursor: pointer; }
-      .tracer-graph-selected path,
-      .tracer-graph-selected polygon,
-      .tracer-graph-selected ellipse,
-      .tracer-graph-selected rect {
-        stroke: #f0ad4e !important; stroke-width: 3px !important;
-      }
-      .tracer-graph-click-message .btn { margin-left: 0.5em; }
-    ")),
-    tags$script(htmltools::HTML("
-      function traceRToggleGraphSettings(button) {
-        var layout = button.closest('.tracer-graph-layout');
-        if (!layout) return;
-        var open = layout.classList.toggle('settings-open');
-        button.setAttribute('aria-expanded', open ? 'true' : 'false');
-        button.classList.toggle('active', open);
-      }
-      (function() {
-        var binding = new Shiny.InputBinding();
-        $.extend(binding, {
-          find: function(scope) { return $(scope).find('input.tracer-color-input'); },
-          getValue: function(el) { return el.value; },
-          setValue: function(el, value) { el.value = value; },
-          subscribe: function(el, callback) {
-            $(el).on('input.traceRColor change.traceRColor', function() { callback(true); });
-          },
-          unsubscribe: function(el) { $(el).off('.traceRColor'); },
-          getRatePolicy: function() { return { policy: 'debounce', delay: 250 }; },
-          receiveMessage: function(el, data) {
-            if (data.hasOwnProperty('value') && typeof data.value === 'string') {
-              this.setValue(el, data.value.toLowerCase());
-              $(el).trigger('change');
-            }
-          }
-        });
-        Shiny.inputBindings.register(binding, 'traceR.colorInput');
-      })();
-    "))
-  ))
+.tracer_network_dependency <- function() {
+  htmltools::htmlDependency(
+    name = "tracer-network",
+    version = as.character(utils::packageVersion("TraceR")),
+    src = c(file = "network"),
+    package = "TraceR",
+    script = "network.js",
+    stylesheet = "network.css"
+  )
 }
 
 #' Network module server
@@ -427,8 +363,8 @@ mod_network_server <- function(
 
     # Open events carry the capsule ID and render token shown on the button, so
     # a click on an outdated button cannot open a later selection.
-    observeEvent(input$open_capsule, {
-      event <- input$open_capsule
+    observeEvent(input$open_capsule_event, {
+      event <- input$open_capsule_event
       rendered <- current_render(event$render)
       if (is.null(rendered) || !is.character(event$id) || length(event$id) != 1L) return()
       nodes <- rendered$graph$nodes_df
@@ -451,17 +387,15 @@ mod_network_server <- function(
         class = "tracer-graph-click-message",
         click$message,
         if (!is.null(target)) {
-          tags$button(
-            type = "button",
-            class = "btn btn-default btn-xs",
-            title = "Open this capsule (or double-click it in the graph)",
-            `data-tracer-open` = target,
-            `data-tracer-open-render` = click$render,
-            onclick = sprintf(
-              "Shiny.setInputValue(%s, {id: this.dataset.tracerOpen, render: this.dataset.tracerOpenRender}, {priority: 'event'});",
-              jsonlite::toJSON(session$ns("open_capsule"), auto_unbox = TRUE)
+          htmltools::tagAppendAttributes(
+            actionButton(
+              session$ns("open_capsule_button"),
+              paste("Open", target),
+              title = "Open this capsule (or double-click it in the graph)",
+              `data-tracer-open` = target,
+              `data-tracer-open-render` = click$render
             ),
-            paste("Open", target)
+            class = "btn-xs"
           )
         }
       )
@@ -469,6 +403,7 @@ mod_network_server <- function(
 
     initialize_edge_clicks(session$ns("flowchart_container"), session$ns("flowchart_edge_click"))
     .tracer_initialize_node_events(session$ns("flowchart_container"), session$ns("flowchart_node_event"))
+    .tracer_initialize_open_capsule_events(session$ns("clickMessage"), session$ns("open_capsule_event"))
     initialize_graph_zooming(session$ns("flowchart_container"))
 
     graph
