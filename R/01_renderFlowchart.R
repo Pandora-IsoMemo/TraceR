@@ -36,6 +36,13 @@ initialize_edge_clicks <- function(outputId, inputId) {
   input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
   shinyjs::runjs(paste0('
   $(document).off("click.tracerEdge", ', selector, ').on("click.tracerEdge", ', selector, ', function() {
+    var canvas = this.closest("[data-tracer-render]");
+    if (canvas) {
+      canvas.querySelectorAll(".tracer-graph-selected").forEach(function(element) {
+        element.classList.remove("tracer-graph-selected");
+      });
+      this.classList.add("tracer-graph-selected");
+    }
     Shiny.setInputValue(', input_id, ', {
       title: $(this).children("title").text(),
       render: $(this).closest("[data-tracer-render]").attr("data-tracer-render")
@@ -48,7 +55,8 @@ initialize_edge_clicks <- function(outputId, inputId) {
 # stops double-click propagation on the graph container. Pointer movements
 # beyond a small threshold (panning) are not reported. Capsule nodes listed in
 # the container's `data-tracer-capsules` get the `tracer-graph-capsule` class,
-# and double-clicks on them are not passed on to panzoom.
+# clicks highlight the selected graph element, and double-clicks on capsules
+# are not passed on to panzoom.
 .tracer_initialize_node_events <- function(outputId, inputId) {
   container_id <- jsonlite::toJSON(outputId, auto_unbox = TRUE)
   input_id <- jsonlite::toJSON(inputId, auto_unbox = TRUE)
@@ -73,7 +81,7 @@ initialize_edge_clicks <- function(outputId, inputId) {
     try { capsules = JSON.parse(canvas.getAttribute("data-tracer-capsules") || "[]"); } catch (e) {}
     var id = title.textContent;
     return {
-      node: node, title: id,
+      node: node, canvas: canvas, title: id,
       render: canvas.getAttribute("data-tracer-render"),
       capsule: capsules.indexOf(id) !== -1
     };
@@ -102,6 +110,12 @@ initialize_edge_clicks <- function(outputId, inputId) {
       if (!context) return;
       if (action === "dblclick" && context.capsule) event.stopPropagation();
       if (moved(event)) return;
+      if (action === "click") {
+        context.canvas.querySelectorAll(".tracer-graph-selected").forEach(function(element) {
+          element.classList.remove("tracer-graph-selected");
+        });
+        context.node.classList.add("tracer-graph-selected");
+      }
       Shiny.setInputValue(inputId, {
         action: action, title: context.title, render: context.render
       }, {priority: "event"});

@@ -147,12 +147,13 @@ and all descendant absolute IDs; **Delete current capsule** removes that
 capsule, its descendants, and affected edges.
 
 You can also navigate from the **Network Graph**. Capsules show a pointer
-cursor. A single click only inspects an element: the message below the graph
-shows its TraceR ID and, for a capsule, an **Open <ID>** button. Double-clicking
-a capsule, or using that button, opens the capsule exactly as selecting it in
-the tree does, including the unsaved-changes dialog. The graph only offers
-child capsules of the current level; use the tree to return to a parent or
-switch branches, and for keyboard or touch navigation.
+cursor. A single click highlights the element and shows its TraceR ID in a
+sticky status strip above the graph; for a capsule, the strip also has an
+**Open <ID>** button. Double-clicking a capsule, or using that button, opens
+the capsule exactly as selecting it in the tree does, including the
+unsaved-changes dialog. The graph only offers child capsules of the current
+level; use the tree to return to a parent or switch branches, and for keyboard
+or touch navigation.
 
 ### Collapse a capsule
 

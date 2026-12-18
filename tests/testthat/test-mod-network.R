@@ -53,6 +53,15 @@ test_that("Network UI uses its module namespace", {
   expect_false(grepl("Download JSON", html, fixed = TRUE))
   expect_false(grepl("Download Signed JSON", html, fixed = TRUE))
   expect_match(html, 'id="network-label_format"', fixed = TRUE)
+  expect_match(
+    html,
+    '<div class="tracer-graph-selection-bar" role="status" aria-live="polite" aria-atomic="true">',
+    fixed = TRUE
+  )
+  expect_true(
+    regexpr('id="network-clickMessage"', html, fixed = TRUE) <
+      regexpr('id="network-flowchart_container"', html, fixed = TRUE)
+  )
   expect_match(html, 'id="network-show_node_labels"', fixed = TRUE)
   expect_match(html, 'id="network-show_edge_counts"', fixed = TRUE)
   expect_match(html, 'id="network-reset_visualization"', fixed = TRUE)

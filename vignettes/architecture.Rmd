@@ -225,7 +225,9 @@ pixels count as drags rather than clicks. Navigation requests are validated
 the optional `navigate_to` callback of `mod_network_server()`, which the app
 wires to the working-network `navigate_to()`. The graph never changes
 `selected_path` itself, so unsaved-change confirmation and sidebar/table sync
-stay in one place.
+stay in one place. Click feedback is rendered in a sticky status strip above
+the canvas with a polite live-region announcement; the clicked SVG node or edge
+is highlighted until another element is clicked or the graph is redrawn.
 
 ## Capsule operations and shared feedback
 

@@ -46,8 +46,14 @@ mod_network_ui <- function(id) {
           class = "tracer-graph-main",
           uiOutput(ns("graph_status")),
           uiOutput(ns("visualization_status")),
-          uiOutput(ns("flowchart_container")),
-          uiOutput(ns("clickMessage"))
+          tags$div(
+            class = "tracer-graph-selection-bar",
+            role = "status",
+            `aria-live` = "polite",
+            `aria-atomic` = "true",
+            uiOutput(ns("clickMessage"))
+          ),
+          uiOutput(ns("flowchart_container"))
         ),
         tags$aside(
           id = settings_id,
@@ -128,7 +134,15 @@ mod_network_ui <- function(id) {
       .tracer-graph-toolbar-left { flex: 0 1 320px; min-width: 200px; }
       .tracer-graph-toolbar-left .shiny-input-container { width: 100%; }
       .tracer-graph-body { display: flex; align-items: flex-start; gap: 1em; }
-      .tracer-graph-main { flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+      .tracer-graph-main { flex: 1 1 auto; min-width: 0; }
+      .tracer-graph-canvas { overflow-x: auto; }
+      .tracer-graph-selection-bar {
+        position: sticky; top: 80px; z-index: 5; min-height: 3.25em;
+        display: flex; align-items: center; padding: 0.5em 0.75em;
+        margin-bottom: 0.5em; border-bottom: 1px solid #ddd;
+        background: #fff;
+      }
+      .tracer-graph-selection-bar p { margin: 0; }
       .tracer-graph-settings {
         display: none; flex: 0 0 300px; padding: 0.75em 1em;
         border: 1px solid #ddd; border-radius: 4px; background: #f8f9fa;
@@ -143,6 +157,12 @@ mod_network_ui <- function(id) {
       .tracer-graph-settings .row > [class*='col-'] { padding-left: 5px; padding-right: 5px; }
       .tracer-color-input { padding: 2px 4px; height: 34px; cursor: pointer; }
       .tracer-graph-capsule { cursor: pointer; }
+      .tracer-graph-selected path,
+      .tracer-graph-selected polygon,
+      .tracer-graph-selected ellipse,
+      .tracer-graph-selected rect {
+        stroke: #f0ad4e !important; stroke-width: 3px !important;
+      }
       .tracer-graph-click-message .btn { margin-left: 0.5em; }
     ")),
     tags$script(htmltools::HTML("
