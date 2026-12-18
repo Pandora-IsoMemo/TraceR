@@ -23,6 +23,105 @@ as.graph_tables <- function(x, ...) {
 )
 .tracer_graph_default_label_format <- "LocalID: Label"
 
+.tracer_graph_visualization_defaults <- function() {
+  list(
+    show_node_labels = TRUE,
+    show_capsule_labels = TRUE,
+    show_edge_labels = TRUE,
+    show_edge_counts = TRUE,
+    node_fontsize = 14,
+    capsule_fontsize = 14,
+    edge_fontsize = 14,
+    node_fillcolor = "#E3F0FB",
+    node_bordercolor = "#386FA4",
+    capsule_fillcolor = "#D9F0ED",
+    capsule_bordercolor = "#176B66",
+    node_size = 0.5,
+    capsule_width = 0.75,
+    capsule_height = 0.5
+  )
+}
+
+.tracer_graph_visualization_settings <- function(settings = list()) {
+  defaults <- .tracer_graph_visualization_defaults()
+  values <- lapply(names(defaults), function(name) {
+    if (name %in% names(settings)) settings[[name]] else defaults[[name]]
+  })
+  stats::setNames(values, names(defaults))
+}
+
+.tracer_graph_visualization_error <- function(settings) {
+  settings <- .tracer_graph_visualization_settings(settings)
+  errors <- character()
+
+  logical_names <- c(
+    "show_node_labels", "show_capsule_labels",
+    "show_edge_labels", "show_edge_counts"
+  )
+  valid_logical <- vapply(logical_names, function(name) {
+    value <- settings[[name]]
+    is.logical(value) && length(value) == 1L && !is.na(value)
+  }, logical(1))
+  errors <- c(errors, logical_names[!valid_logical])
+
+  numeric_ranges <- list(
+    node_fontsize = c(6, 24),
+    capsule_fontsize = c(6, 24),
+    edge_fontsize = c(6, 24),
+    node_size = c(0.3, 2),
+    capsule_width = c(0.5, 4),
+    capsule_height = c(0.3, 2)
+  )
+  valid_numeric <- vapply(names(numeric_ranges), function(name) {
+    value <- settings[[name]]
+    range <- numeric_ranges[[name]]
+    is.numeric(value) && length(value) == 1L && is.finite(value) &&
+      value >= range[[1L]] && value <= range[[2L]]
+  }, logical(1))
+  errors <- c(errors, names(numeric_ranges)[!valid_numeric])
+
+  color_names <- c(
+    "node_fillcolor", "node_bordercolor",
+    "capsule_fillcolor", "capsule_bordercolor"
+  )
+  valid_colors <- vapply(color_names, function(name) {
+    value <- settings[[name]]
+    is.character(value) && length(value) == 1L && !is.na(value) &&
+      grepl("^#[[:xdigit:]]{6}$", value)
+  }, logical(1))
+  errors <- c(errors, color_names[!valid_colors])
+
+  if (length(errors) == 0L) return(NULL)
+  paste0("Invalid visualization settings: ", paste(errors, collapse = ", "), ".")
+}
+
+.tracer_apply_graph_visualization <- function(graph_tables, settings) {
+  settings <- .tracer_graph_visualization_settings(settings)
+  error <- .tracer_graph_visualization_error(settings)
+  if (!is.null(error)) stop(error, call. = FALSE)
+
+  nodes <- graph_tables$nodes
+  is_capsule <- nodes$tracer_type == "capsule"
+  show_labels <- ifelse(
+    is_capsule, settings$show_capsule_labels, settings$show_node_labels
+  )
+  nodes$label[!show_labels] <- " "
+  nodes$fillcolor <- toupper(ifelse(is_capsule, settings$capsule_fillcolor, settings$node_fillcolor))
+  nodes$color <- toupper(ifelse(is_capsule, settings$capsule_bordercolor, settings$node_bordercolor))
+  nodes$fixedsize <- rep("false", nrow(nodes))
+  nodes$fontsize <- ifelse(is_capsule, settings$capsule_fontsize, settings$node_fontsize)
+  nodes$width <- ifelse(is_capsule, settings$capsule_width, settings$node_size)
+  nodes$height <- ifelse(is_capsule, settings$capsule_height, settings$node_size)
+
+  edges <- graph_tables$edges
+  if (!settings$show_edge_labels) edges$label[] <- " "
+  if (!settings$show_edge_counts) edges$headlabel[] <- NA_character_
+  edges$fontsize <- rep(settings$edge_fontsize, nrow(edges))
+  edges$labelfontsize <- rep(settings$edge_fontsize, nrow(edges))
+
+  list(nodes = nodes, edges = edges)
+}
+
 #' Convert a `tracer_table` to DiagrammeR graph tables
 #'
 #' Node and capsule rows become graph nodes; edge rows become directed graph
@@ -34,7 +133,8 @@ as.graph_tables <- function(x, ...) {
 #' Nodes use circles and a blue palette, while capsules use rounded boxes and a
 #' teal palette. `label_format` controls whether graph labels use local IDs,
 #' absolute IDs, and/or table labels. Missing labels fall back to the ID, using
-#' an absolute ID for the `Label` format.
+#' an absolute ID for the `Label` format. The Network tab applies its
+#' visualization controls to the derived graph separately from this conversion.
 #'
 #' Conversion fails if validation reports errors or unresolved references.
 #' Completely blank editing rows are ignored. IDs and references remain
