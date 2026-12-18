@@ -14,7 +14,8 @@ mod_network_server(id, current_network, selected_path = NULL)
 \item{selected_path}{Reactive absolute path for the selected hierarchy level}
 }
 \value{
-Reactive DiagrammeR graph derived from the canonical network
+Reactive DiagrammeR graph derived from the canonical network.
+Visualization controls affect only the derived graph, not network data.
 }
 \description{
 Network module server

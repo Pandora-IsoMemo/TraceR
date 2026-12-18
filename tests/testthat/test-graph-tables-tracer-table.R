@@ -282,3 +282,84 @@ test_that("network graph projection aggregates directed edges without changing a
   expect_match(svg, "#b45309")
   expect_true("Root.C1.E4" %in% network$data$ID)
 })
+
+test_that("visualization styling changes appearance but preserves graph metadata", {
+  tables <- .tracer_graph_tables_for_network(createExampleTracerNetwork(), "Root")
+  original <- tables
+  defaults <- .tracer_graph_visualization_defaults()
+  styled <- .tracer_apply_graph_visualization(tables, defaults)
+
+  expect_identical(styled$nodes$shape, tables$nodes$shape)
+  expect_identical(styled$nodes$label, tables$nodes$label)
+  expect_identical(styled$nodes$tracer_id, tables$nodes$tracer_id)
+  expect_identical(styled$edges$from, tables$edges$from)
+  expect_identical(styled$edges$to, tables$edges$to)
+  expect_identical(styled$edges$tracer_id, tables$edges$tracer_id)
+  expect_identical(styled$edges$tracer_count, tables$edges$tracer_count)
+  expect_identical(styled$edges$tracer_edge_ids, tables$edges$tracer_edge_ids)
+  expect_identical(tables, original)
+  build_svg <- function(graph_tables) {
+    DiagrammeRsvg::export_svg(
+      DiagrammeR::render_graph(make_diagrammer_graph(graph_tables), as_svg = TRUE)
+    )
+  }
+  expect_identical(build_svg(tables), build_svg(styled))
+
+  custom <- defaults
+  custom$show_node_labels <- FALSE
+  custom$show_edge_labels <- FALSE
+  custom$show_edge_counts <- FALSE
+  custom$node_fontsize <- 18
+  custom$capsule_fontsize <- 12
+  custom$edge_fontsize <- 10
+  custom$node_fillcolor <- "#112233"
+  custom$node_bordercolor <- "#445566"
+  custom$capsule_fillcolor <- "#778899"
+  custom$capsule_bordercolor <- "#AABBCC"
+  custom$node_size <- 1.2
+  custom$capsule_width <- 2
+  custom$capsule_height <- 1
+  styled <- .tracer_apply_graph_visualization(tables, custom)
+
+  is_capsule <- tables$nodes$tracer_type == "capsule"
+  expect_true(all(styled$nodes$label[!is_capsule] == " "))
+  expect_identical(styled$nodes$label[is_capsule], tables$nodes$label[is_capsule])
+  expect_equal(styled$nodes$fontsize, ifelse(is_capsule, 12, 18))
+  expect_equal(styled$nodes$fillcolor, ifelse(is_capsule, "#778899", "#112233"))
+  expect_equal(styled$nodes$color, ifelse(is_capsule, "#AABBCC", "#445566"))
+  expect_equal(styled$nodes$width, ifelse(is_capsule, 2, 1.2))
+  expect_equal(styled$nodes$height, ifelse(is_capsule, 1, 1.2))
+  expect_true(all(styled$edges$label == " "))
+  expect_true(all(is.na(styled$edges$headlabel)))
+  expect_equal(styled$edges$fontsize, rep(10, nrow(tables$edges)))
+  expect_equal(styled$edges$labelfontsize, rep(10, nrow(tables$edges)))
+  expect_identical(styled$edges$tracer_count, tables$edges$tracer_count)
+  expect_identical(styled$edges$tracer_edge_ids, tables$edges$tracer_edge_ids)
+  expect_match(build_svg(styled), "<svg")
+
+  counts_only_hidden <- defaults
+  counts_only_hidden$show_edge_counts <- FALSE
+  styled <- .tracer_apply_graph_visualization(tables, counts_only_hidden)
+  expect_identical(styled$edges$label, tables$edges$label)
+  expect_true(all(is.na(styled$edges$headlabel)))
+
+  edge_labels_hidden <- defaults
+  edge_labels_hidden$show_edge_labels <- FALSE
+  styled <- .tracer_apply_graph_visualization(tables, edge_labels_hidden)
+  expect_true(all(styled$edges$label == " "))
+  expect_identical(styled$edges$headlabel, tables$edges$headlabel)
+
+  capsule_labels_hidden <- defaults
+  capsule_labels_hidden$show_capsule_labels <- FALSE
+  styled <- .tracer_apply_graph_visualization(tables, capsule_labels_hidden)
+  is_capsule <- tables$nodes$tracer_type == "capsule"
+  expect_identical(styled$nodes$label[!is_capsule], tables$nodes$label[!is_capsule])
+  expect_true(all(styled$nodes$label[is_capsule] == " "))
+
+  custom$node_fillcolor <- "red"
+  expect_match(.tracer_graph_visualization_error(custom), "node_fillcolor")
+  expect_error(.tracer_apply_graph_visualization(tables, custom), "node_fillcolor")
+  custom$node_fillcolor <- defaults$node_fillcolor
+  custom$node_size <- 2.1
+  expect_match(.tracer_graph_visualization_error(custom), "node_size")
+})

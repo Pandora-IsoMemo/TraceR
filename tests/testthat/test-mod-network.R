@@ -51,5 +51,76 @@ test_that("Network UI uses its module namespace", {
   expect_false(grepl("Download JSON", html, fixed = TRUE))
   expect_false(grepl("Download Signed JSON", html, fixed = TRUE))
   expect_match(html, 'id="network-label_format"', fixed = TRUE)
+  expect_match(html, 'id="network-show_node_labels"', fixed = TRUE)
+  expect_match(html, 'id="network-show_edge_counts"', fixed = TRUE)
+  expect_match(html, 'id="network-reset_visualization"', fixed = TRUE)
   expect_match(html, "Path.LocalID: Label", fixed = TRUE)
+  expect_match(
+    html,
+    'id="network-toggle_visualization_settings"[^>]*aria-controls="network-visualization_settings"'
+  )
+  expect_match(html, '<aside id="network-visualization_settings"', fixed = TRUE)
+  expect_match(html, 'id="network-node_fillcolor" type="color"[^>]*value="#e3f0fb"')
+
+  settings_start <- regexpr('<aside id="network-visualization_settings"', html, fixed = TRUE)
+  expect_lt(regexpr('id="network-label_format"', html, fixed = TRUE), settings_start)
+})
+
+test_that("network visualization settings do not change the canonical network or hierarchy", {
+  network <- createExampleTracerNetwork()
+  original_data <- network$data
+  shared_network <- shiny::reactiveVal(network)
+  selected_path <- shiny::reactiveVal("Root")
+
+  shiny::testServer(
+    mod_network_server,
+    args = list(current_network = shared_network, selected_path = selected_path),
+    {
+      original_ids <- DiagrammeR::get_node_df(graph())$tracer_id
+
+      session$setInputs(
+        show_node_labels = FALSE,
+        show_capsule_labels = TRUE,
+        show_edge_labels = FALSE,
+        show_edge_counts = FALSE,
+        node_fontsize = 18,
+        capsule_fontsize = 12,
+        edge_fontsize = 10,
+        node_fillcolor = "#112233",
+        node_bordercolor = "#445566",
+        capsule_fillcolor = "#778899",
+        capsule_bordercolor = "#AABBCC",
+        node_size = 1.2,
+        capsule_width = 2,
+        capsule_height = 1
+      )
+      session$flushReact()
+
+      nodes <- DiagrammeR::get_node_df(graph())
+      edges <- DiagrammeR::get_edge_df(graph())
+      expect_true(all(nodes$label[nodes$tracer_type == "node"] == " "))
+      expect_equal(
+        nodes$fontsize[nodes$tracer_type == "node"],
+        rep(18, sum(nodes$tracer_type == "node"))
+      )
+      expect_true(all(edges$label == " "))
+      expect_true(all(is.na(edges$headlabel)))
+      expect_true(all(!is.na(edges$tracer_edge_ids)))
+      expect_identical(nodes$tracer_id, original_ids)
+      expect_identical(shared_network()$data, original_data)
+      expect_identical(selected_path(), "Root")
+
+      selected_path("Root.C1")
+      session$flushReact()
+      child_nodes <- DiagrammeR::get_node_df(graph())
+      expect_true(all(child_nodes$label[child_nodes$tracer_type == "node"] == " "))
+      expect_identical(shared_network()$data, original_data)
+
+      session$setInputs(node_size = 2.1)
+      session$flushReact()
+      expect_null(graph())
+      expect_match(output$visualization_status$html, "node_size", fixed = TRUE)
+      expect_identical(shared_network()$data, original_data)
+    }
+  )
 })

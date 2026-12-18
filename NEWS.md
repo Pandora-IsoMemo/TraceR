@@ -1,5 +1,15 @@
 # TraceR (development version)
 
+# TraceR 26.12.3
+
+## Updates
+- Network graph appearance (#43):
+  - Node, capsule, and edge labels and aggregated edge counts can be shown or hidden independently.
+  - Configure font sizes, node/capsule fill and border colors, and element sizes.
+  - Settings open in a side panel from the **Graph settings** button next to the label-format selector; colors use color pickers.
+  - Reset appearance independently of network data.
+  - Visualization settings persist with session inputs but are not included in network ZIP or table JSON exports.
+
 # TraceR 26.12.2
 
 ## Updates

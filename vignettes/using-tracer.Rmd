@@ -201,13 +201,31 @@ rendered, **Network Graph** shows feedback and a placeholder rather than a
 partial or stale graph. Correcting the table restores rendering automatically.
 
 The graph uses a fixed top-down layout: ordinary nodes are circles and capsules
-are rounded boxes in different fixed colors. Descendant endpoints are
-projected to their containing capsule. Edges with the same projected direction
-are combined; the graph shows their count and retains the underlying edge IDs
-for click feedback. Reverse-direction edges remain distinct. Labels appear
-when present; missing labels are visually blank rather than replaced with IDs.
-Pan and zoom are available, and node-click feedback reports the original
-TraceR ID.
+are rounded boxes. Descendant endpoints are projected to their containing
+capsule. Edges with the same projected direction are combined; the graph shows
+their count and retains the underlying edge IDs for click feedback.
+Reverse-direction edges remain distinct.
+
+The Network Graph tab has a toolbar above the graph. **Display labels as**
+chooses how visible labels are written. The **Graph settings** button opens or
+closes a settings panel to the right of the graph, where you can independently
+show or hide node labels, capsule labels, edge labels, and aggregated edge
+counts. The panel also adjusts node, capsule, and edge/count font sizes, plus
+global fill and border colors (via color pickers) and size settings for nodes
+and capsules.
+Nodes remain circles and capsules remain rounded boxes, even when they use the
+same colors. Dimensions are minimums: long labels or larger fonts can expand
+an element beyond its configured size. **Reset to defaults** in the panel only
+resets graph appearance; it does not reset network data or require Save.
+
+Graph appearance settings are separate from the canonical network and apply
+across hierarchy levels. Navigating into or out of a capsule preserves them.
+Session downloads include these application inputs and restore them when
+available; older sessions without these inputs leave the current appearance
+settings unchanged. Network ZIP and table JSON exports contain network data,
+not graph appearance settings. Pan and zoom are available; changing appearance
+re-renders the graph and may reset the current zoom/pan position. Node-click
+feedback reports the original TraceR ID.
 
 ## Save, Reset, and unsaved changes
 
@@ -325,12 +343,11 @@ rendering unavailable until that content is corrected.
 ## Current limits
 
 TraceR supports nested capsule data, hierarchy navigation, capsule management,
-collapse, cross-level edges, and whole-network ZIP exchange. References use
-absolute IDs, and edge ownership follows the lowest common ancestor of endpoint
-levels. Unresolved references are warnings while editing. Networks are directed
-but are not required to be acyclic. Linked
+collapse, cross-level edges, whole-network ZIP exchange, and configurable graph
+appearance. References use absolute IDs, and edge ownership follows the lowest
+common ancestor of endpoint levels. Unresolved references are warnings while
+editing. Networks are directed but are not required to be acyclic. Linked
 network instances, templates defining allowed element types, permanent server
-storage, authenticated authorship, revision history, and configurable graph
-appearance are also not implemented. Save checkpoints disappear when the Shiny
-session ends. The developer guide documents the architecture and extension
-boundaries for these future features.
+storage, authenticated authorship, and revision history are not implemented.
+Save checkpoints disappear when the Shiny session ends. The developer guide
+documents the architecture and extension boundaries for these future features.

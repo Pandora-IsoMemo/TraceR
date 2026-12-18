@@ -28,7 +28,8 @@ original IDs retained in \code{tracer_id}. Node and capsule types are retained i
 Nodes use circles and a blue palette, while capsules use rounded boxes and a
 teal palette. \code{label_format} controls whether graph labels use local IDs,
 absolute IDs, and/or table labels. Missing labels fall back to the ID, using
-an absolute ID for the \code{Label} format.
+an absolute ID for the \code{Label} format. The Network tab applies its
+visualization controls to the derived graph separately from this conversion.
 
 Conversion fails if validation reports errors or unresolved references.
 Completely blank editing rows are ignored. IDs and references remain

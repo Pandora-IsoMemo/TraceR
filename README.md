@@ -37,6 +37,8 @@ From a development checkout, use `devtools::load_all()` followed by
    The sidebar also lets you add, rename, delete, or collapse the selected
    capsule.
 4. Open **Network Graph** to inspect the graph derived from the selected table.
+   Use **Graph settings** above the graph to open a side panel for labels,
+   font sizes, node and capsule colors, and sizes without changing network data.
 5. Use **Download Network** to retain the complete hierarchy as a ZIP archive.
 
 Validation feedback preserves incomplete edits. IDs must be unique across the
@@ -46,6 +48,10 @@ Errors block Save and table JSON exchange; unresolved references prevent graph
 rendering. Imports can offer to remove invalid edges for confirmation before
 applying the imported data. Capsule collapsing performs additional preflight
 checks and reports blocking issues without partially changing the network.
+
+Graph appearance settings are session inputs, separate from the canonical
+network. They apply across hierarchy levels and do not affect Save/Reset,
+network ZIP, or table JSON data. Session downloads include matching app inputs.
 
 ## Save and Exchange Data
 
@@ -123,9 +129,9 @@ Signatures do not yet identify authors/downloaders.
 
 The guides are also standard package vignettes: use `browseVignettes("TraceR")`
 when they are included in the installed package. Stable internal IDs
-independent of user IDs, permanent storage, templates, revision history,
-authenticated authorship, and configurable graph appearance remain future
-work. Networks are directed but are not required to be acyclic.
+independent of user IDs, permanent storage, templates, revision history, and
+authenticated authorship remain future work. Networks are directed but are
+not required to be acyclic.
 
 ## Development
 
