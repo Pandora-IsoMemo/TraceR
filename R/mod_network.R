@@ -405,9 +405,16 @@ mod_network_server <- function(
       .tracer_graph_navigation_target(current_network(), selected_path(), element$id)
     })
 
+    # Open events carry the capsule ID and render token shown on the button, so
+    # a click on an outdated button cannot open a later selection.
     observeEvent(input$open_capsule, {
-      if (!is.null(open_target())) request_navigation(last_click()$element)
-    }, ignoreInit = TRUE)
+      event <- input$open_capsule
+      rendered <- current_render(event$render)
+      if (is.null(rendered) || !is.character(event$id) || length(event$id) != 1L) return()
+      nodes <- rendered$graph$nodes_df
+      if (!any(nodes$tracer_id == event$id & nodes$tracer_type == "capsule")) return()
+      request_navigation(list(id = event$id, type = "capsule"))
+    })
 
     output$clickMessage <- renderUI({
       click <- last_click()
@@ -424,11 +431,17 @@ mod_network_server <- function(
         class = "tracer-graph-click-message",
         click$message,
         if (!is.null(target)) {
-          actionButton(
-            session$ns("open_capsule"),
-            paste("Open", target),
-            class = "btn-xs",
-            title = "Open this capsule (or double-click it in the graph)"
+          tags$button(
+            type = "button",
+            class = "btn btn-default btn-xs",
+            title = "Open this capsule (or double-click it in the graph)",
+            `data-tracer-open` = target,
+            `data-tracer-open-render` = click$render,
+            onclick = sprintf(
+              "Shiny.setInputValue(%s, {id: this.dataset.tracerOpen, render: this.dataset.tracerOpenRender}, {priority: 'event'});",
+              jsonlite::toJSON(session$ns("open_capsule"), auto_unbox = TRUE)
+            ),
+            paste("Open", target)
           )
         }
       )

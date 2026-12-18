@@ -186,7 +186,7 @@ test_that("graph interactions request navigation only into current child capsule
       # Delayed events and stale Open requests from the root graph are ignored,
       # even though graph ID 4 exists again at the new level.
       session$setInputs(flowchart_node_event = node_event("dblclick", capsule, root_render))
-      session$setInputs(open_capsule = 1)
+      session$setInputs(open_capsule = list(id = "Root.C1", render = root_render))
       session$setInputs(flowchart_edge_click = list(title = "1->2", render = root_render))
       expect_identical(requests, "Root.C1")
       expect_match(output$clickMessage$html, "Root.C1", fixed = TRUE)
@@ -195,7 +195,15 @@ test_that("graph interactions request navigation only into current child capsule
       nested <- graph_node_id(graph(), "Root.C1.C2")
       session$setInputs(flowchart_node_event = node_event("click", nested, child_render))
       expect_match(output$clickMessage$html, "Open Root.C1.C2", fixed = TRUE)
-      session$setInputs(open_capsule = 2)
+      expect_match(output$clickMessage$html, sprintf('data-tracer-open-render="%s"', child_render), fixed = TRUE)
+
+      # Open is bound to the capsule and render on the button, not to the
+      # latest selection: selecting another element first does not change it.
+      session$setInputs(flowchart_node_event = node_event("click", graph_node_id(graph(), "Root.C1.N1"), child_render))
+      session$setInputs(open_capsule = list(id = "Root.C1.N1", render = child_render))
+      session$setInputs(open_capsule = list(id = "Root.C1.C2", render = "stale"))
+      expect_identical(requests, "Root.C1")
+      session$setInputs(open_capsule = list(id = "Root.C1.C2", render = child_render))
       expect_identical(requests, c("Root.C1", "Root.C1.C2"))
       expect_identical(selected_path(), "Root.C1.C2")
 
