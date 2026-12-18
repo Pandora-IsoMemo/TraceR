@@ -108,6 +108,7 @@ as.graph_tables <- function(x, ...) {
   nodes$label[!show_labels] <- " "
   nodes$fillcolor <- toupper(ifelse(is_capsule, settings$capsule_fillcolor, settings$node_fillcolor))
   nodes$color <- toupper(ifelse(is_capsule, settings$capsule_bordercolor, settings$node_bordercolor))
+  nodes$fixedsize <- rep("false", nrow(nodes))
   defaults <- .tracer_graph_visualization_defaults()
   if (settings$node_fontsize != defaults$node_fontsize ||
       settings$capsule_fontsize != defaults$capsule_fontsize) {
